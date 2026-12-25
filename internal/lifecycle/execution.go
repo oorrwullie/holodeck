@@ -57,10 +57,16 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	if !s.executionEnabled {
 		return Operation{}, ErrDisabled
 	}
-	if !validID(id) || generation == 0 || !validKey(key) || !validArgv(argv) || len(stdin) != 0 {
+	if !validID(id) || generation == 0 || !validKey(key) || !validArgv(argv) || len(stdin) > runtime.MaxInputBytes {
 		return Operation{}, ErrInvalid
 	}
 	data, _ := json.Marshal(argv)
+	if len(stdin) > 0 {
+		data, _ = json.Marshal(struct {
+			Argv  []string
+			Stdin []byte
+		}{argv, stdin})
+	}
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
 	if err := s.lock(ctx); err != nil {
@@ -122,13 +128,13 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	runCtx, cancel := context.WithTimeout(context.Background(), time.Duration(r.Intent.Profile.MaxExecutionSeconds)*time.Second)
 	s.cancellations[o.ID] = cancel
 	s.workers.Add(1)
-	go s.runExecution(runCtx, cancel, r, o, obs, executor, append([]string(nil), argv...))
+	go s.runExecution(runCtx, cancel, r, o, obs, executor, append([]string(nil), argv...), append([]byte(nil), stdin...))
 	return o, nil
 }
-func (s *Service) runExecution(ctx context.Context, cancel context.CancelFunc, r Record, o Operation, obs runtime.Observation, e runtime.Executor, argv []string) {
+func (s *Service) runExecution(ctx context.Context, cancel context.CancelFunc, r Record, o Operation, obs runtime.Observation, e runtime.Executor, argv []string, stdin []byte) {
 	defer s.workers.Done()
 	defer cancel()
-	result, err := e.Execute(ctx, r.Intent, obs, argv)
+	result, err := e.Execute(ctx, r.Intent, obs, argv, stdin)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		o.State = TimedOut

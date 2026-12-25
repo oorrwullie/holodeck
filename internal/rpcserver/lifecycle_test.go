@@ -11,6 +11,7 @@ import (
 	"time"
 
 	v1 "github.com/oorrwullie/holodeck/api/holodeck/v1"
+	consumer "github.com/oorrwullie/holodeck/client"
 	"github.com/oorrwullie/holodeck/internal/lifecycle"
 	"github.com/oorrwullie/holodeck/internal/policy"
 	"github.com/oorrwullie/holodeck/internal/runtime"
@@ -41,8 +42,8 @@ func (b *runtimeStub) Retire(_ context.Context, _ runtime.Intent, _ runtime.Obse
 	b.o = runtime.Observation{}
 	return nil
 }
-func (b *runtimeStub) Execute(_ context.Context, _ runtime.Intent, _ runtime.Observation, _ []string) (runtime.ExecutionResult, error) {
-	return runtime.ExecutionResult{Stdout: []byte("ok")}, nil
+func (b *runtimeStub) Execute(_ context.Context, _ runtime.Intent, _ runtime.Observation, _ []string, input []byte) (runtime.ExecutionResult, error) {
+	return runtime.ExecutionResult{Stdout: append([]byte(nil), input...)}, nil
 }
 func TestLifecycleAuthenticatedRPC(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
@@ -120,7 +121,7 @@ func testLifecycleRPC(t *testing.T, enabled bool) {
 		t.Fatal(e)
 	}
 	if enabled {
-		o, e := a.Execute(ctx, &v1.ExecuteRequest{SandboxId: r.Id, Generation: r.Generation, IdempotencyKey: "run", Argv: []string{"true"}})
+		o, e := a.Execute(ctx, &v1.ExecuteRequest{SandboxId: r.Id, Generation: r.Generation, IdempotencyKey: "run", Argv: []string{"true"}, Stdin: []byte("ok")})
 		if e != nil || o.Id == "" {
 			t.Fatalf("%v %v", o, e)
 		}
@@ -147,6 +148,24 @@ func testLifecycleRPC(t *testing.T, enabled bool) {
 		r, e = a.Inspect(ctx, inspect)
 		if e != nil || r.State != v1.SandboxState_SANDBOX_STATE_RETIRED {
 			t.Fatalf("%v %v", r, e)
+		}
+		sdk, e := consumer.Dial(consumer.TLSConfig{Address: listener.Addr().String(), Certificate: owner, Roots: ca.pool})
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer sdk.Close()
+		job := consumer.Request{JobID: "smiddy-integration-fixture", Capability: "go-test", Argv: []string{"probe"}, Stdin: []byte("sdk payload")}
+		_, ticket, e := sdk.Submit(ctx, job)
+		if e != nil {
+			t.Fatal(e)
+		}
+		completed, e := sdk.Wait(ctx, ticket.Id)
+		if e != nil || completed.State != v1.OperationState_OPERATION_STATE_SUCCEEDED || string(completed.Stdout) != "sdk payload" {
+			t.Fatalf("%v %v", completed, e)
+		}
+		_, repeat, e := sdk.Submit(ctx, job)
+		if e != nil || repeat.Id != ticket.Id || repeat.State != completed.State {
+			t.Fatalf("%v %v", repeat, e)
 		}
 		return
 	}

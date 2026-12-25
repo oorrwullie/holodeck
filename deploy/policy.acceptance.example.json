@@ -1,0 +1,19 @@
+{
+  "profiles": [{
+    "id": "acceptance-v1",
+    "runtime": "docker",
+    "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "cpu_millicores": 500,
+    "memory_bytes": 134217728,
+    "disk_bytes": 67108864,
+    "pids": 32,
+    "max_execution_seconds": 5,
+    "max_output_bytes": 4096
+  }],
+  "capabilities": [{"name":"acceptance","profile_id":"acceptance-v1"}],
+  "principals": [{
+    "id":"host-acceptance",
+    "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],
+    "grants":[{"capability":"acceptance","actions":["provision","inspect","retire","execute","get_operation","cancel_operation"]}]
+  }]
+}
