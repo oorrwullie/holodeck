@@ -209,3 +209,24 @@ func TestBoundedWorkspaceList(t *testing.T) {
 		t.Fatal(entries, e)
 	}
 }
+
+func TestDownloadBoundedRejectsBeforeReading(t *testing.T) {
+	c, f, tr := transferFixture(t)
+	data := bytes.Repeat([]byte("a"), transfer.ReadChunk+1)
+	if e := os.WriteFile(filepath.Join(f.root, "file"), data, 0600); e != nil {
+		t.Fatal(e)
+	}
+	meta, got, e := c.DownloadBounded(context.Background(), tr, "file", transfer.ReadChunk)
+	if !errors.Is(e, ErrInvalid) || got != nil || meta.Size != len(data) || len(f.requests) != 1 {
+		t.Fatalf("unexpected bounded read: %v %d %v %d", meta, len(got), e, len(f.requests))
+	}
+	for _, r := range f.requests {
+		if r.Argv[1] != "stat" {
+			t.Fatal("large download requested data")
+		}
+	}
+	_, got, e = c.DownloadBounded(context.Background(), tr, "file", len(data))
+	if e != nil || !bytes.Equal(got, data) {
+		t.Fatal("bounded read failed", e)
+	}
+}

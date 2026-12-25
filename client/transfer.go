@@ -118,9 +118,18 @@ func (c *Client) Upload(ctx context.Context, t Transfer, destination string, dat
 // Download verifies an entire file before returning any bytes. An incomplete
 // read or concurrently changed file is an error, not a partial successful file.
 func (c *Client) Download(ctx context.Context, t Transfer, source string) (transfer.File, []byte, error) {
-	return c.download(ctx, t, "download", source, nil)
+	return c.download(ctx, t, "download", source, nil, transfer.MaxFile)
 }
-func (c *Client) download(ctx context.Context, t Transfer, kind, source string, expected *transfer.File) (transfer.File, []byte, error) {
+
+// DownloadBounded rejects a larger file before requesting any data chunks.
+// Use a stable job identity even when choosing a smaller local read limit.
+func (c *Client) DownloadBounded(ctx context.Context, t Transfer, source string, limit int) (transfer.File, []byte, error) {
+	if limit < 0 || limit > transfer.MaxFile {
+		return transfer.File{}, nil, ErrInvalid
+	}
+	return c.download(ctx, t, "download", source, nil, limit)
+}
+func (c *Client) download(ctx context.Context, t Transfer, kind, source string, expected *transfer.File, limit int) (transfer.File, []byte, error) {
 	if !t.valid() || !transfer.ValidPath(source) {
 		return transfer.File{}, nil, ErrInvalid
 	}
@@ -131,6 +140,9 @@ func (c *Client) download(ctx context.Context, t Transfer, kind, source string, 
 	f, e := fileReport(raw)
 	if e != nil {
 		return f, nil, e
+	}
+	if f.Size > limit {
+		return f, nil, ErrInvalid
 	}
 	if expected != nil && f != *expected {
 		return f, nil, transfer.ErrIntegrity
@@ -186,7 +198,7 @@ func (c *Client) ExportCheckpoint(ctx context.Context, t Transfer, repository, c
 	if f.Size > snapshot.MaxEncoded || f.Executable {
 		return nil, ErrProtocol
 	}
-	_, data, e := c.download(ctx, t, "export-download", remoteDestination, &f)
+	_, data, e := c.download(ctx, t, "export-download", remoteDestination, &f, snapshot.MaxEncoded)
 	if e != nil {
 		return nil, e
 	}
