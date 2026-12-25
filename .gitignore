@@ -1,0 +1,5 @@
+/bin/
+/config.local.json
+*.key
+*.pem
+*.crt

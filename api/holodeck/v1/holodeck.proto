@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package holodeck.v1;
+
+option go_package = "github.com/oorrwullie/holodeck/api/holodeck/v1;holodeckv1";
+
+// All calls require an authenticated principal. Provisioning profiles are
+// selected by server policy, never by fields supplied by the caller.
+service HolodeckService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Provision(ProvisionRequest) returns (Sandbox);
+  rpc Inspect(InspectRequest) returns (Sandbox);
+  rpc Retire(RetireRequest) returns (Sandbox);
+  rpc Execute(ExecuteRequest) returns (Operation);
+  rpc GetOperation(GetOperationRequest) returns (Operation);
+  rpc CancelOperation(CancelOperationRequest) returns (Operation);
+}
+
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  ACTION_PROVISION = 1;
+  ACTION_INSPECT = 2;
+  ACTION_RETIRE = 3;
+  ACTION_EXECUTE = 4;
+  ACTION_GET_OPERATION = 5;
+  ACTION_CANCEL_OPERATION = 6;
+}
+
+message GetCapabilitiesRequest {}
+message GetCapabilitiesResponse {
+  // Configured grants, not an assertion that a runtime is ready.
+  repeated Capability capabilities = 1;
+  bool execution_ready = 2;
+}
+message Capability {
+  string name = 1;
+  string profile_id = 2;
+  repeated Action actions = 3;
+}
+
+enum SandboxState {
+  SANDBOX_STATE_UNSPECIFIED = 0;
+  SANDBOX_STATE_PROVISIONING = 1;
+  SANDBOX_STATE_READY = 2;
+  SANDBOX_STATE_RETIRING = 3;
+  SANDBOX_STATE_RETIRED = 4;
+  SANDBOX_STATE_QUARANTINED = 5;
+}
+message Sandbox {
+  string id = 1;
+  uint64 generation = 2;
+  string capability = 3;
+  string profile_id = 4;
+  SandboxState state = 5;
+}
+message ProvisionRequest {
+  string capability = 1;
+  string idempotency_key = 2;
+}
+message InspectRequest { string sandbox_id = 1; }
+message RetireRequest {
+  string sandbox_id = 1;
+  uint64 generation = 2;
+  string idempotency_key = 3;
+}
+message ExecuteRequest {
+  string sandbox_id = 1;
+  uint64 generation = 2;
+  string idempotency_key = 3;
+  // Structured argv inside the sandbox, not a host command or shell string.
+  repeated string argv = 4;
+  bytes stdin = 5;
+}
+enum OperationState {
+  OPERATION_STATE_UNSPECIFIED = 0;
+  OPERATION_STATE_ACCEPTED = 1;
+  OPERATION_STATE_RUNNING = 2;
+  OPERATION_STATE_SUCCEEDED = 3;
+  OPERATION_STATE_FAILED = 4;
+  OPERATION_STATE_CANCELLED = 5;
+  OPERATION_STATE_TIMED_OUT = 6;
+  OPERATION_STATE_UNCERTAIN = 7;
+}
+message Operation {
+  string id = 1;
+  string sandbox_id = 2;
+  uint64 generation = 3;
+  OperationState state = 4;
+  optional int32 exit_code = 5;
+  bytes stdout = 6;
+  bytes stderr = 7;
+  bool output_truncated = 8;
+}
+message GetOperationRequest { string operation_id = 1; }
+message CancelOperationRequest { string operation_id = 1; }
