@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/credentials"
 )
 
-const MaxInputBytes = 64 << 10
+const MaxInputBytes = 512 << 10
 
 var ErrInvalid = errors.New("invalid Holodeck request or connection configuration")
 var ErrProtocol = errors.New("invalid Holodeck response")

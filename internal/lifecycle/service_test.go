@@ -77,9 +77,10 @@ func (f *fake) Retire(_ context.Context, i runtime.Intent, o runtime.Observation
 	}
 	return nil
 }
-func makePolicy(t *testing.T, mem uint64) *policy.Policy {
+func makePolicy(t *testing.T, mem uint64) *policy.Policy { return makeFixedPolicy(t, mem, "") }
+func makeFixedPolicy(t *testing.T, mem uint64, fixed string) *policy.Policy {
 	t.Helper()
-	p, err := policy.New(policy.Config{Profiles: []policy.Profile{{ID: "test-v1", Runtime: "docker", ImageDigest: "sha256:" + strings.Repeat("a", 64), CPUMillicores: 1000, MemoryBytes: mem, DiskBytes: 1 << 30, PIDs: 64, MaxExecutionSeconds: 60, MaxOutputBytes: 1024}},
+	p, err := policy.New(policy.Config{Profiles: []policy.Profile{{ID: "test-v1", Runtime: "docker", ImageDigest: "sha256:" + strings.Repeat("a", 64), CPUMillicores: 1000, MemoryBytes: mem, DiskBytes: 1 << 30, PIDs: 64, MaxExecutionSeconds: 60, MaxOutputBytes: 1024, FixedCommand: fixed}},
 		Capabilities: []policy.Capability{{Name: "go-test", ProfileID: "test-v1"}, {Name: "other-test", ProfileID: "test-v1"}},
 		Principals:   []policy.Principal{{ID: "agent-one", CertificateSHA256: []string{strings.Repeat("a", 64)}, Grants: []policy.Grant{{Capability: "go-test", Actions: []policy.Action{policy.Provision, policy.Inspect, policy.Retire, policy.Execute, policy.GetOperation, policy.CancelOperation}}, {Capability: "other-test", Actions: []policy.Action{policy.Provision}}}}, {ID: "agent-two", CertificateSHA256: []string{strings.Repeat("b", 64)}, Grants: []policy.Grant{{Capability: "go-test", Actions: []policy.Action{policy.Provision, policy.Inspect, policy.Retire, policy.Execute, policy.GetOperation, policy.CancelOperation}}}}}})
 	if err != nil {
