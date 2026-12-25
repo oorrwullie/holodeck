@@ -2,7 +2,7 @@
 
 A secure, self-hosted sandbox service for reproducible agent execution and persistent development workspaces.
 
-**Status: lifecycle milestone.** Authenticated discovery, opt-in sandbox provisioning, inspection, reconciliation and retirement are implemented. Command execution is disabled. The Docker adapter has protocol-fixture coverage, not live-host acceptance. Do not deploy for untrusted workloads yet.
+**Status: contained execution milestone.** Authenticated discovery, opt-in sandbox lifecycle and disposable non-interactive execution tickets are implemented. Execution remains disabled by default. The Docker adapter has protocol-fixture coverage, not live-host acceptance. Do not deploy for untrusted workloads yet.
 
 ## Development
 
@@ -26,10 +26,10 @@ See [architecture](docs/architecture.md) and [example policy](docs/policy.exampl
 
 ## Server
 
-An administrator must provide a server TLS certificate/private key, trusted client CA, and policy containing authorized client certificate fingerprints. The server defaults to loopback, requires TLS 1.3 mutual authentication and exposes discovery by default; no execution is possible.
+An administrator must provide a server TLS certificate/private key, trusted client CA, and policy containing authorized client certificate fingerprints. The server defaults to loopback, requires TLS 1.3 mutual authentication and exposes discovery by default; execution requires explicit opt-in.
 
 ```sh
 go run ./cmd/holodeckd -policy config.local.json -tls-cert server.crt -tls-key server.key -client-ca client-ca.crt
 ```
 
-The example policy uses placeholder image and client certificate digests. It is not a deployable execution profile. See [lifecycle setup and constraints](docs/lifecycle.md) for opt-in provisioning on a dedicated test host.
+The example policy uses placeholder image and client certificate digests. It is not a deployable execution profile. See [lifecycle setup and constraints](docs/lifecycle.md) for opt-in provisioning on a dedicated test host. See [execution contract and acceptance gates](docs/execution.md).

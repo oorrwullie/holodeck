@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/oorrwullie/holodeck/internal/policy"
 	"github.com/oorrwullie/holodeck/internal/runtime"
 	bolt "go.etcd.io/bbolt"
 )
@@ -17,6 +18,7 @@ type State string
 const (
 	Provisioning State = "provisioning"
 	Ready        State = "ready"
+	Executing    State = "executing"
 	Retiring     State = "retiring"
 	Retired      State = "retired"
 	Quarantined  State = "quarantined"
@@ -29,9 +31,13 @@ type Record struct {
 	CreateAttempted bool
 	ProvisionKey    string
 	RetireKey       string
+	ExecutionID     string
+	ExecutionKey    string
+	ExecutionHash   string
 }
 
 var bucket = []byte("sandbox-intents-v1")
+var operationBucket = []byte("execution-tickets-v1")
 
 // Ledger is owned by one supervisor. The database lock prevents a second
 // process opening the same ledger; the administrator must not share a runtime
@@ -59,7 +65,13 @@ func Open(path string) (*Ledger, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Update(func(tx *bolt.Tx) error { _, err := tx.CreateBucketIfNotExists(bucket); return err }); err != nil {
+	if err := db.Update(func(tx *bolt.Tx) error {
+		if _, err := tx.CreateBucketIfNotExists(bucket); err != nil {
+			return err
+		}
+		_, err := tx.CreateBucketIfNotExists(operationBucket)
+		return err
+	}); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -78,11 +90,11 @@ func (l *Ledger) records() ([]Record, error) {
 				return errors.New("invalid ledger record")
 			}
 			switch r.State {
-			case Provisioning, Ready, Retiring, Retired, Quarantined:
+			case Provisioning, Ready, Executing, Retiring, Retired, Quarantined:
 			default:
 				return errors.New("invalid ledger state")
 			}
-			if r.State == Ready && r.BackendID == "" {
+			if (r.State == Ready || r.State == Executing) && r.BackendID == "" {
 				return errors.New("ready record without backend identity")
 			}
 			out = append(out, r)
@@ -97,4 +109,40 @@ func (l *Ledger) put(r Record) error {
 		return err
 	}
 	return l.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(bucket).Put([]byte(r.Intent.Identity.SandboxID), data) })
+}
+
+func (l *Ledger) operation(id string) (Operation, error) {
+	var o Operation
+	err := l.db.View(func(tx *bolt.Tx) error {
+		data := tx.Bucket(operationBucket).Get([]byte(id))
+		if data == nil {
+			return policy.ErrDenied
+		}
+		if err := json.Unmarshal(data, &o); err != nil {
+			return err
+		}
+		if o.ID != id || !validID(o.SandboxID) || o.Generation != 1 {
+			return errors.New("invalid execution ticket")
+		}
+		return nil
+	})
+	return o, err
+}
+
+// Persist the sandbox transition and its ticket atomically.
+func (l *Ledger) putExecution(r Record, o Operation) error {
+	rdata, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	odata, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	return l.db.Update(func(tx *bolt.Tx) error {
+		if err := tx.Bucket(bucket).Put([]byte(r.Intent.Identity.SandboxID), rdata); err != nil {
+			return err
+		}
+		return tx.Bucket(operationBucket).Put([]byte(o.ID), odata)
+	})
 }

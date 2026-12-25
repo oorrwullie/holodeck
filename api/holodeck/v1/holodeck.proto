@@ -46,6 +46,7 @@ enum SandboxState {
   SANDBOX_STATE_RETIRING = 3;
   SANDBOX_STATE_RETIRED = 4;
   SANDBOX_STATE_QUARANTINED = 5;
+  SANDBOX_STATE_EXECUTING = 6;
 }
 message Sandbox {
   string id = 1;

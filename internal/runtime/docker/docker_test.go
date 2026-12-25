@@ -25,12 +25,16 @@ func intent() runtime.Intent {
 }
 
 type fixture struct {
-	mu           sync.Mutex
-	info         map[string]any
-	object       *inspected
-	requests     []string
-	createBody   createConfig
-	imageVolumes bool
+	mu            sync.Mutex
+	info          map[string]any
+	object        *inspected
+	requests      []string
+	createBody    createConfig
+	imageVolumes  bool
+	execBody      execConfig
+	execStarted   bool
+	execMismatch  bool
+	execMalformed bool
 }
 
 func newFixture() *fixture {
@@ -43,7 +47,33 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, r.Method+" "+path)
 	i := intent()
 	id := strings.Repeat("d", 64)
+	execID := strings.Repeat("e", 64)
 	switch {
+	case path == "/containers/"+id+"/exec" && r.Method == "POST" && f.object != nil:
+		if json.NewDecoder(r.Body).Decode(&f.execBody) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"Id": execID})
+	case path == "/exec/"+execID+"/json":
+		container := id
+		if f.execMismatch {
+			container = strings.Repeat("f", 64)
+		}
+		var exit *int32
+		if f.execStarted {
+			code := int32(7)
+			exit = &code
+		}
+		json.NewEncoder(w).Encode(execInfo{ID: execID, ContainerID: container, ExitCode: exit})
+	case path == "/exec/"+execID+"/start" && r.Method == "POST":
+		f.execStarted = true
+		if f.execMalformed {
+			w.Write([]byte{1, 0, 0})
+			return
+		}
+		w.Write(frame(1, "hello"))
+		w.Write(frame(2, "world"))
 	case path == "/info":
 		json.NewEncoder(w).Encode(f.info)
 	case path == "/images/"+i.Profile.ImageDigest+"/json":
