@@ -54,7 +54,7 @@ func TestFixedProfileAndFreshSource(t *testing.T) {
 		count++
 		n := 0
 		if count == 1 {
-			return result{code: &n, diagnostic: "go version go1.27.5 linux/arm64\n"}
+			return result{code: &n, diagnostic: []byte("go version go1.27.5 linux/arm64\n")}
 		}
 		content, e := os.ReadFile(filepath.Join(i.dir, "main.go"))
 		if e != nil || !strings.Contains(string(content), "func Add") {
@@ -89,10 +89,10 @@ func TestFormatFailureAndMalformedBundle(t *testing.T) {
 		count++
 		n := 0
 		if count == 1 {
-			return result{code: &n, diagnostic: "go version fixture"}
+			return result{code: &n, diagnostic: []byte("go version fixture")}
 		}
 		if count == 2 {
-			return result{code: &n, count: 7, diagnostic: "main.go"}
+			return result{code: &n, count: 7, diagnostic: []byte("main.go")}
 		}
 		return result{code: &n}
 	})
