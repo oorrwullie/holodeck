@@ -5,8 +5,10 @@ ARG GO_BASE
 FROM ${GO_BASE}
 USER 0:0
 COPY holodeck-workspace /holodeck-workspace
+COPY deps/ /opt/holodeck/dependencies/
+RUN chmod -R a+rX,a-w /opt/holodeck/dependencies
 USER 10001:10001
-ENV HOME=/workspace GOCACHE=/workspace/.cache/go-build GOMODCACHE=/workspace/.cache/go-mod GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GOVCS=*:off
+ENV HOME=/workspace GOCACHE=/workspace/.cache/go-build GOMODCACHE=/workspace/.cache/go-mod GOPROXY=file:///opt/holodeck/dependencies/proxy GONOPROXY=none GONOSUMDB=none GOPRIVATE="" GOSUMDB=off GOTOOLCHAIN=local GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GOVCS=*:off GOWORK=off GOENV=off GOTELEMETRY=off CGO_ENABLED=0 GOFLAGS="-mod=readonly -modcacherw"
 WORKDIR /workspace
 ENTRYPOINT ["/bin/sleep"]
 CMD ["infinity"]

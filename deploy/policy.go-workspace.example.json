@@ -1,6 +1,6 @@
 {
   "profiles": [{
-    "id": "go-workspace-v1",
+    "id": "go-workspace-v2",
     "runtime": "docker",
     "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "cpu_millicores": 1000,
@@ -11,7 +11,7 @@
     "max_output_bytes": 65536,
     "workspace_ttl_seconds": 14400
   }],
-  "capabilities": [{"name":"go-workspace","profile_id":"go-workspace-v1"}],
+  "capabilities": [{"name":"go-workspace","profile_id":"go-workspace-v2"}],
   "principals": [{
     "id":"development-agent",
     "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],

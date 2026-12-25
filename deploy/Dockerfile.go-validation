@@ -4,7 +4,8 @@ ARG GO_BASE
 FROM ${GO_BASE}
 USER 0:0
 COPY holodeck-go-validate /holodeck-go-validate
-RUN mkdir -p /opt/holodeck/modcache
+COPY deps/ /opt/holodeck/dependencies/
+RUN chmod -R a+rX,a-w /opt/holodeck/dependencies
 WORKDIR /workspace
 USER 10001:10001
 ENTRYPOINT ["/bin/sleep"]
