@@ -3,8 +3,10 @@
 # Build with --network none --pull=false and pin the resulting image ID.
 ARG GO_BASE
 FROM ${GO_BASE}
+USER 0:0
+COPY holodeck-workspace /holodeck-workspace
 USER 10001:10001
-ENV HOME=/workspace GOCACHE=/workspace/.cache/go-build GOMODCACHE=/workspace/.cache/go-mod GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+ENV HOME=/workspace GOCACHE=/workspace/.cache/go-build GOMODCACHE=/workspace/.cache/go-mod GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GOVCS=*:off
 WORKDIR /workspace
 ENTRYPOINT ["/bin/sleep"]
 CMD ["infinity"]

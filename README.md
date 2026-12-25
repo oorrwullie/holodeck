@@ -33,3 +33,5 @@ go run ./cmd/holodeckd -policy config.local.json -tls-cert server.crt -tls-key s
 ```
 
 The example policy uses placeholder image and client certificate digests. It is not a deployable execution profile. See [lifecycle setup and constraints](docs/lifecycle.md) for opt-in provisioning on a dedicated test host. See [execution contract](docs/execution.md), [consumer integration and host acceptance](docs/integration.md), and [offline checkpoint validation](docs/checkpoint-validation.md), and [reusable development workspaces](docs/workspaces.md).
+
+Workspaces support [bounded file transfer and exact checkpoint export](docs/workspace-transfer.md) via the image-local helper.
