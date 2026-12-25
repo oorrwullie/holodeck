@@ -57,10 +57,11 @@ func Verify(intent Intent, observed Observation) error {
 }
 
 // Backend operations must distinguish absence from uncertain/unavailable
-// state. Create must be idempotent by intent identity; Retire must verify the
+// state. Create must be idempotent by intent identity; Start and Retire must verify the
 // stable backend ID and identity before deleting, even after a retry.
 type Backend interface {
 	Create(context.Context, Intent) (Observation, error)
-	Inspect(context.Context, Identity) (Observation, error)
+	Start(context.Context, Intent, Observation) (Observation, error)
+	Inspect(context.Context, Intent, string) (Observation, error)
 	Retire(context.Context, Intent, Observation) error
 }

@@ -1,5 +1,4 @@
-// Package rpcserver exposes only authenticated, policy-scoped discovery in the
-// foundation release. Runtime operations deliberately remain unimplemented.
+// Package rpcserver exposes authenticated, policy-scoped sandbox operations.
 package rpcserver
 
 import (
@@ -11,6 +10,7 @@ import (
 	"errors"
 
 	v1 "github.com/oorrwullie/holodeck/api/holodeck/v1"
+	"github.com/oorrwullie/holodeck/internal/lifecycle"
 	"github.com/oorrwullie/holodeck/internal/policy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -24,16 +24,20 @@ const maxMessageBytes = 1 << 20
 type principalKey struct{}
 type service struct {
 	v1.UnimplementedHolodeckServiceServer
-	policy *policy.Policy
+	policy    *policy.Policy
+	lifecycle *lifecycle.Service
 }
 
 func New(p *policy.Policy, certificate tls.Certificate, clientCAs *x509.CertPool) (*grpc.Server, error) {
+	return NewWithLifecycle(p, certificate, clientCAs, nil)
+}
+func NewWithLifecycle(p *policy.Policy, certificate tls.Certificate, clientCAs *x509.CertPool, l *lifecycle.Service) (*grpc.Server, error) {
 	if p == nil || len(certificate.Certificate) == 0 || certificate.PrivateKey == nil || clientCAs == nil {
 		return nil, errors.New("policy, server certificate and client CA are required")
 	}
 	tlsConfig := &tls.Config{Certificates: []tls.Certificate{certificate}, ClientCAs: clientCAs.Clone(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS13}
 	g := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxMessageBytes), grpc.MaxSendMsgSize(maxMessageBytes), grpc.UnaryInterceptor(authenticate(p)))
-	v1.RegisterHolodeckServiceServer(g, &service{policy: p})
+	v1.RegisterHolodeckServiceServer(g, &service{policy: p, lifecycle: l})
 	return g, nil
 }
 func authenticate(p *policy.Policy) grpc.UnaryServerInterceptor {
@@ -59,7 +63,7 @@ func (s *service) GetCapabilities(ctx context.Context, _ *v1.GetCapabilitiesRequ
 	if !ok || principal == "" {
 		return nil, status.Error(codes.Unauthenticated, "client certificate required")
 	}
-	resp := &v1.GetCapabilitiesResponse{ExecutionReady: false}
+	resp := &v1.GetCapabilitiesResponse{ExecutionReady: false, LifecycleReady: s.lifecycle != nil}
 	for _, c := range s.policy.Discover(principal) {
 		capability := &v1.Capability{Name: c.Name, ProfileId: c.ProfileID}
 		for _, a := range c.Actions {

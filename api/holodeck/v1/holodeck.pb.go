@@ -245,6 +245,7 @@ type GetCapabilitiesResponse struct {
 	// Configured grants, not an assertion that a runtime is ready.
 	Capabilities   []*Capability `protobuf:"bytes,1,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	ExecutionReady bool          `protobuf:"varint,2,opt,name=execution_ready,json=executionReady,proto3" json:"execution_ready,omitempty"`
+	LifecycleReady bool          `protobuf:"varint,3,opt,name=lifecycle_ready,json=lifecycleReady,proto3" json:"lifecycle_ready,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -289,6 +290,13 @@ func (x *GetCapabilitiesResponse) GetCapabilities() []*Capability {
 func (x *GetCapabilitiesResponse) GetExecutionReady() bool {
 	if x != nil {
 		return x.ExecutionReady
+	}
+	return false
+}
+
+func (x *GetCapabilitiesResponse) GetLifecycleReady() bool {
+	if x != nil {
+		return x.LifecycleReady
 	}
 	return false
 }
@@ -855,10 +863,11 @@ var File_api_holodeck_v1_holodeck_proto protoreflect.FileDescriptor
 const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"\n" +
 	"\x1eapi/holodeck/v1/holodeck.proto\x12\vholodeck.v1\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"\x7f\n" +
+	"\x16GetCapabilitiesRequest\"\xa8\x01\n" +
 	"\x17GetCapabilitiesResponse\x12;\n" +
 	"\fcapabilities\x18\x01 \x03(\v2\x17.holodeck.v1.CapabilityR\fcapabilities\x12'\n" +
-	"\x0fexecution_ready\x18\x02 \x01(\bR\x0eexecutionReady\"n\n" +
+	"\x0fexecution_ready\x18\x02 \x01(\bR\x0eexecutionReady\x12'\n" +
+	"\x0flifecycle_ready\x18\x03 \x01(\bR\x0elifecycleReady\"n\n" +
 	"\n" +
 	"Capability\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +

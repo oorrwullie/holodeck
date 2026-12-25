@@ -1,0 +1,271 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/oorrwullie/holodeck/internal/policy"
+	"github.com/oorrwullie/holodeck/internal/runtime"
+)
+
+func intent() runtime.Intent {
+	return runtime.Intent{Identity: runtime.Identity{SandboxID: strings.Repeat("a", 32), Generation: 1, OperationID: strings.Repeat("b", 32), Owner: "agent-one", Capability: "go-test", ProfileID: "test-v1"}, Profile: policy.Profile{ID: "test-v1", Runtime: "docker", ImageDigest: "sha256:" + strings.Repeat("c", 64), CPUMillicores: 1000, MemoryBytes: 1 << 30, DiskBytes: 1 << 30, PIDs: 64, MaxExecutionSeconds: 60, MaxOutputBytes: 1024}}
+}
+
+type fixture struct {
+	mu           sync.Mutex
+	info         map[string]any
+	object       *inspected
+	requests     []string
+	createBody   createConfig
+	imageVolumes bool
+}
+
+func newFixture() *fixture {
+	return &fixture{info: map[string]any{"OSType": "linux", "CgroupVersion": "2", "CgroupDriver": "systemd", "SecurityOptions": []string{"name=rootless", "name=seccomp,profile=builtin"}, "MemoryLimit": true, "SwapLimit": true, "CpuCfsQuota": true, "PidsLimit": true}}
+}
+func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	path := strings.TrimPrefix(r.URL.Path, api)
+	f.requests = append(f.requests, r.Method+" "+path)
+	i := intent()
+	id := strings.Repeat("d", 64)
+	switch {
+	case path == "/info":
+		json.NewEncoder(w).Encode(f.info)
+	case path == "/images/"+i.Profile.ImageDigest+"/json":
+		c := config{}
+		if f.imageVolumes {
+			c.Volumes = map[string]json.RawMessage{"/data": json.RawMessage("{}")}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"Id": i.Profile.ImageDigest, "Os": "linux", "Config": c})
+	case path == "/containers/create" && r.Method == "POST":
+		if r.URL.Query().Get("name") != name(i.Identity) {
+			http.Error(w, "name", 400)
+			return
+		}
+		if f.object != nil {
+			w.WriteHeader(409)
+			return
+		}
+		if json.NewDecoder(r.Body).Decode(&f.createBody) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		f.object = &inspected{ID: id, Name: "/" + name(i.Identity), Image: i.Profile.ImageDigest, Config: &f.createBody.config, HostConfig: &f.createBody.HostConfig, State: &struct{ Running, Paused, Restarting, Dead bool }{}, NetworkSettings: &struct{ Networks map[string]json.RawMessage }{Networks: map[string]json.RawMessage{"none": json.RawMessage("{}")}}}
+		w.WriteHeader(201)
+	case path == "/containers/"+id+"/start" && r.Method == "POST" && f.object != nil:
+		f.object.State.Running = true
+		w.WriteHeader(204)
+	case r.Method == "GET" && strings.HasSuffix(path, "/json") && (path == "/containers/"+name(i.Identity)+"/json" || path == "/containers/"+id+"/json"):
+		if f.object == nil || (path == "/containers/"+id+"/json" && f.object.ID != id) {
+			w.WriteHeader(404)
+			return
+		}
+		json.NewEncoder(w).Encode(f.object)
+	case r.Method == "DELETE" && path == "/containers/"+id && f.object != nil:
+		if r.URL.Query().Get("v") != "false" || r.URL.Query().Get("force") != "true" {
+			w.WriteHeader(400)
+			return
+		}
+		f.object = nil
+		w.WriteHeader(204)
+	default:
+		w.WriteHeader(404)
+	}
+}
+func socket(t *testing.T, f *fixture) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "holodeck-docker-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	p := filepath.Join(dir, "api.sock")
+	l, err := net.Listen("unix", p)
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+		t.Skipf("Unix socket unavailable: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: f}
+	go server.Serve(l)
+	t.Cleanup(func() { server.Close() })
+	return p
+}
+func TestLifecycleOverUnixSocket(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture()
+	b, err := fixtureBackend(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	i := intent()
+	if _, err := b.Inspect(ctx, i, ""); !errors.Is(err, runtime.ErrNotFound) {
+		t.Fatal(err)
+	}
+	o, err := b.Create(ctx, i)
+	if err != nil || o.Ready || runtime.Verify(i, o) != nil {
+		t.Fatalf("%+v %v", o, err)
+	}
+	f.mu.Lock()
+	h := f.createBody.HostConfig
+	f.mu.Unlock()
+	if !h.ReadonlyRootfs || h.Privileged || h.NetworkMode != "none" || h.MemorySwap != h.Memory || h.NanoCpus != 1000000000 || h.PidsLimit != 64 || len(h.Binds) != 0 || h.LogConfig.Type != "none" || len(h.Tmpfs) != 2 {
+		t.Fatalf("unsafe create: %+v", h)
+	}
+	o, err = b.Start(ctx, i, o)
+	if err != nil || !o.Ready {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if err = b.Retire(ctx, i, o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Inspect(ctx, i, o.BackendID); !errors.Is(err, runtime.ErrNotFound) {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	count := 0
+	for _, r := range f.requests {
+		if r == "POST /containers/create" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatal(f.requests)
+	}
+}
+func TestPreflightRejectsUnsupportedHosts(t *testing.T) {
+	for _, field := range []string{"CgroupVersion", "CgroupDriver", "SecurityOptions", "MemoryLimit", "SwapLimit", "CpuCfsQuota", "PidsLimit"} {
+		t.Run(field, func(t *testing.T) {
+			f := newFixture()
+			delete(f.info, field)
+			b, err := fixtureBackend(t, f)
+			if b != nil || !errors.Is(err, runtime.ErrIsolationUnverified) {
+				t.Fatalf("%v %v", b, err)
+			}
+		})
+	}
+}
+func TestMismatchNeverDeletes(t *testing.T) {
+	for _, drift := range []string{"owner", "image", "memory", "mount", "network", "privileged", "security", "replacement", "renamed"} {
+		t.Run(drift, func(t *testing.T) {
+			ctx := context.Background()
+			f := newFixture()
+			b, e := fixtureBackend(t, f)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer b.Close()
+			i := intent()
+			obs, e := b.Create(ctx, i)
+			if e != nil {
+				t.Fatal(e)
+			}
+			f.mu.Lock()
+			switch drift {
+			case "owner":
+				f.object.Config.Labels["io.holodeck.owner"] = "other"
+			case "image":
+				f.object.Image = "other"
+			case "memory":
+				f.object.HostConfig.Memory++
+			case "mount":
+				f.object.HostConfig.Binds = []string{"/:/host"}
+			case "network":
+				f.object.HostConfig.NetworkMode = "bridge"
+			case "privileged":
+				f.object.HostConfig.Privileged = true
+			case "security":
+				f.object.HostConfig.SecurityOpt = nil
+			case "replacement":
+				f.object.ID = strings.Repeat("e", 64)
+			case "renamed":
+				f.object.Name = "/other"
+			}
+			f.mu.Unlock()
+			if e = b.Retire(ctx, i, obs); e == nil {
+				t.Fatal("drift accepted")
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			for _, r := range f.requests {
+				if strings.HasPrefix(r, "DELETE") {
+					t.Fatal("unsafe deletion")
+				}
+			}
+		})
+	}
+}
+func TestImageVolumeRejectedBeforeCreate(t *testing.T) {
+	f := newFixture()
+	f.imageVolumes = true
+	b, err := fixtureBackend(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if _, err = b.Create(context.Background(), intent()); !errors.Is(err, runtime.ErrProfileMismatch) {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.object != nil {
+		t.Fatal("container created")
+	}
+}
+
+// The HTTP protocol fixture uses loopback in restricted test environments.
+// Production transport is independently exercised over a Unix socket when permitted.
+type rewriteTransport struct {
+	url       *url.URL
+	transport http.RoundTripper
+}
+
+func (r rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Scheme = r.url.Scheme
+	req.URL.Host = r.url.Host
+	return r.transport.RoundTrip(req)
+}
+func fixtureBackend(t *testing.T, f *fixture) (*Backend, error) {
+	t.Helper()
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &Backend{client: &http.Client{Transport: rewriteTransport{u, srv.Client().Transport}, Timeout: time.Second}}
+	if err = b.preflight(context.Background()); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+func TestProductionUnixTransport(t *testing.T) {
+	f := newFixture()
+	b, err := Open(context.Background(), socket(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if _, err = b.Inspect(context.Background(), intent(), ""); !errors.Is(err, runtime.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
