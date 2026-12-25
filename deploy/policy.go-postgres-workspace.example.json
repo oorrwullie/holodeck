@@ -1,0 +1,20 @@
+{
+  "profiles": [{
+    "id": "go-postgres17-workspace-v1",
+    "runtime": "docker",
+    "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "cpu_millicores": 2000,
+    "memory_bytes": 1610612736,
+    "disk_bytes": 805306368,
+    "pids": 192,
+    "max_execution_seconds": 600,
+    "max_output_bytes": 65536,
+    "workspace_ttl_seconds": 14400
+  }],
+  "capabilities": [{"name":"go-postgres-workspace","profile_id":"go-postgres17-workspace-v1"}],
+  "principals": [{
+    "id":"development-agent",
+    "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],
+    "grants":[{"capability":"go-postgres-workspace","actions":["provision","inspect","retire","execute","get_operation","cancel_operation"]}]
+  }]
+}
