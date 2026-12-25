@@ -148,11 +148,14 @@ type createConfig struct {
 	HostConfig hostConfig
 }
 type inspected struct {
-	ID              string `json:"Id"`
-	Name, Image     string
-	Config          *config
-	HostConfig      *hostConfig
-	State           *struct{ Running, Paused, Restarting, Dead bool }
+	ID          string `json:"Id"`
+	Name, Image string
+	Config      *config
+	HostConfig  *hostConfig
+	State       *struct {
+		Running, Paused, Restarting, Dead bool
+		StartedAt                         string
+	}
 	Mounts          []struct{ Type, Destination string }
 	NetworkSettings *struct{ Networks map[string]json.RawMessage }
 }
@@ -171,6 +174,13 @@ func desired(i runtime.Intent) (createConfig, error) {
 		return createConfig{}, runtime.ErrProfileMismatch
 	}
 	c := createConfig{config: config{Image: p.ImageDigest, User: "10001:10001", WorkingDir: "/workspace", Entrypoint: []string{"/bin/sleep"}, Cmd: []string{"infinity"}, Labels: labels(i.Identity), NetworkDisabled: true, Healthcheck: &healthcheck{Test: []string{"NONE"}}}}
+	// Bound workspace lifetime at the runtime too, even if the supervisor is down.
+	if p.WorkspaceTTLSeconds != 0 {
+		if p.WorkspaceTTLSeconds > 86400 || p.WorkspaceTTLSeconds < p.MaxExecutionSeconds || p.FixedCommand != "" {
+			return createConfig{}, runtime.ErrProfileMismatch
+		}
+		c.Cmd = []string{fmt.Sprint(p.WorkspaceTTLSeconds)}
+	}
 	h := &c.HostConfig
 	h.NetworkMode = "none"
 	h.IpcMode = "private"
@@ -226,7 +236,16 @@ func (b *Backend) observe(ctx context.Context, i runtime.Intent, lookup string) 
 			return runtime.Observation{}, runtime.ErrIsolationUnverified
 		}
 	}
-	return runtime.Observation{Identity: i.Identity, BackendID: got.ID, Profile: i.Profile, Ready: got.State.Running && !got.State.Paused && !got.State.Restarting && !got.State.Dead, IsolationVerified: true}, nil
+	ready := got.State.Running && !got.State.Paused && !got.State.Restarting && !got.State.Dead
+	epoch := ""
+	if i.Profile.WorkspaceTTLSeconds != 0 && ready {
+		stamp, e := time.Parse(time.RFC3339Nano, got.State.StartedAt)
+		if e != nil || stamp.IsZero() {
+			return runtime.Observation{}, runtime.ErrIsolationUnverified
+		}
+		epoch = stamp.UTC().Format(time.RFC3339Nano)
+	}
+	return runtime.Observation{Identity: i.Identity, BackendID: got.ID, RunEpoch: epoch, Profile: i.Profile, Ready: ready, IsolationVerified: true}, nil
 }
 func (b *Backend) Inspect(ctx context.Context, i runtime.Intent, expectedID string) (runtime.Observation, error) {
 	if err := b.preflight(ctx); err != nil {

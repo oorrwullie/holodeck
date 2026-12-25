@@ -29,16 +29,16 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	key := flags.String("key", "", "client private key PEM")
 	ca := flags.String("ca", "", "trusted server CA PEM")
 	timeout := flags.Duration("timeout", 30*time.Second, "local RPC/wait budget (does not alter runtime limits)")
-	stdin := flags.Bool("stdin", false, "read bounded stdin for submit")
+	stdin := flags.Bool("stdin", false, "read bounded input for submit or run-workspace")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	rest := flags.Args()
 	if len(rest) == 0 || *cert == "" || *key == "" || *ca == "" || *timeout <= 0 {
-		return errors.New("usage: holodeck [TLS flags] capabilities | submit JOB CAPABILITY ARGV... | get ID | wait ID | cancel ID | inspect SANDBOX | retire SANDBOX GENERATION KEY")
+		return errors.New("usage: holodeck [TLS flags] capabilities | open-workspace SESSION CAPABILITY | run-workspace SANDBOX GENERATION STEP ARGV... | submit JOB CAPABILITY ARGV... | get ID | wait ID | cancel ID | inspect SANDBOX | retire SANDBOX GENERATION KEY")
 	}
-	if *stdin && rest[0] != "submit" {
-		return errors.New("-stdin only applies to submit")
+	if *stdin && rest[0] != "submit" && rest[0] != "run-workspace" {
+		return errors.New("-stdin only applies to submit or run-workspace")
 	}
 	pair, err := tls.LoadX509KeyPair(*cert, *key)
 	if err != nil {
@@ -69,6 +69,30 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			return client.ErrInvalid
 		}
 		result, err = api.GetCapabilities(ctx, &v1.GetCapabilitiesRequest{})
+	case "open-workspace":
+		if len(rest) != 3 {
+			return client.ErrInvalid
+		}
+		result, err = c.OpenWorkspace(ctx, rest[1], rest[2])
+	case "run-workspace":
+		if len(rest) < 5 {
+			return client.ErrInvalid
+		}
+		generation, e := strconv.ParseUint(rest[2], 10, 64)
+		if e != nil || generation == 0 {
+			return client.ErrInvalid
+		}
+		var data []byte
+		if *stdin {
+			data, err = io.ReadAll(io.LimitReader(in, client.MaxInputBytes+1))
+			if err != nil {
+				return err
+			}
+			if len(data) > client.MaxInputBytes {
+				return client.ErrInvalid
+			}
+		}
+		result, err = c.RunWorkspace(ctx, rest[1], generation, rest[3], rest[4:], data)
 	case "submit":
 		if len(rest) < 4 {
 			return client.ErrInvalid

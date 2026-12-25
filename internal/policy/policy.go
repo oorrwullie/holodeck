@@ -57,6 +57,7 @@ type Profile struct {
 	MaxExecutionSeconds uint32 `json:"max_execution_seconds"`
 	MaxOutputBytes      uint32 `json:"max_output_bytes"`
 	FixedCommand        string `json:"fixed_command,omitempty"`
+	WorkspaceTTLSeconds uint32 `json:"workspace_ttl_seconds,omitempty"`
 }
 
 func (p Profile) validate() error {
@@ -65,6 +66,9 @@ func (p Profile) validate() error {
 	}
 	if p.FixedCommand != "" && (!path.IsAbs(p.FixedCommand) || path.Clean(p.FixedCommand) != p.FixedCommand || p.FixedCommand == "/" || len(p.FixedCommand) > 256 || !commandPattern.MatchString(p.FixedCommand)) {
 		return errors.New("invalid fixed command")
+	}
+	if p.WorkspaceTTLSeconds != 0 && (p.WorkspaceTTLSeconds < p.MaxExecutionSeconds || p.WorkspaceTTLSeconds > 86400 || p.FixedCommand != "") {
+		return errors.New("invalid workspace lifetime or fixed command")
 	}
 	if p.CPUMillicores == 0 || p.MemoryBytes == 0 || p.DiskBytes == 0 || p.PIDs == 0 || p.MaxExecutionSeconds == 0 || p.MaxExecutionSeconds > 3600 || p.MaxOutputBytes == 0 || p.MaxOutputBytes > 65536 {
 		return errors.New("invalid or unbounded profile limits")
@@ -94,6 +98,7 @@ type AllowedCapability struct {
 	Name      string
 	ProfileID string
 	Actions   []Action
+	Workspace bool
 }
 type Resource struct {
 	Owner      string
@@ -199,7 +204,7 @@ func (p *Policy) AuthorizeResource(principal string, r Resource, action Action) 
 func (p *Policy) Discover(principal string) []AllowedCapability {
 	var out []AllowedCapability
 	for name, actions := range p.grants[principal] {
-		c := AllowedCapability{Name: name, ProfileID: p.capabilities[name]}
+		c := AllowedCapability{Name: name, ProfileID: p.capabilities[name], Workspace: p.profiles[p.capabilities[name]].WorkspaceTTLSeconds != 0}
 		for a := range actions {
 			c.Actions = append(c.Actions, a)
 		}

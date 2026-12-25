@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -116,6 +117,32 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			return errors.New("swap not disabled")
 		}
 		return nil
+	case "workspace-write":
+		data, e := io.ReadAll(io.LimitReader(in, 4097))
+		if e != nil || len(data) > 4096 {
+			return errors.New("workspace probe input invalid")
+		}
+		f, e := os.OpenFile("/workspace/probe-data", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		if _, e = f.Write(data); e != nil {
+			f.Close()
+			return e
+		}
+		return f.Close()
+	case "workspace-read":
+		f, e := os.Open("/workspace/probe-data")
+		if e != nil {
+			return e
+		}
+		defer f.Close()
+		data, e := io.ReadAll(io.LimitReader(f, 4097))
+		if e != nil || len(data) > 4096 {
+			return errors.New("workspace probe data invalid")
+		}
+		_, e = out.Write(data)
+		return e
 	case "flood":
 		_, err := io.WriteString(out, strings.Repeat("x", 128<<10))
 		return err
@@ -132,10 +159,17 @@ func run(args []string, in io.Reader, out io.Writer) error {
 func main() {
 	// The scratch test image provides this same static binary as PID 1's
 	// /bin/sleep. It has no shell, package manager, or other executable tools.
-	if filepath.Base(os.Args[0]) == "sleep" && len(os.Args) == 2 && os.Args[1] == "infinity" {
-		for {
-			time.Sleep(time.Hour)
+	if filepath.Base(os.Args[0]) == "sleep" && len(os.Args) == 2 {
+		if os.Args[1] == "infinity" {
+			for {
+				time.Sleep(time.Hour)
+			}
 		}
+		if seconds, e := strconv.Atoi(os.Args[1]); e == nil && seconds > 0 && seconds <= 86400 {
+			time.Sleep(time.Duration(seconds) * time.Second)
+			return
+		}
+		os.Exit(1)
 	}
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)

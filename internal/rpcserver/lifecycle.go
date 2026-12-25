@@ -61,7 +61,7 @@ func lifecycleResponse(r lifecycle.Record, err error) (*v1.Sandbox, error) {
 		state = v1.SandboxState_SANDBOX_STATE_QUARANTINED
 	}
 	i := r.Intent.Identity
-	return &v1.Sandbox{Id: i.SandboxID, Generation: i.Generation, Capability: i.Capability, ProfileId: i.ProfileID, State: state}, nil
+	return &v1.Sandbox{Id: i.SandboxID, Generation: i.Generation, Capability: i.Capability, ProfileId: i.ProfileID, State: state, Workspace: r.Intent.Profile.WorkspaceTTLSeconds != 0, ExpiresUnix: r.ExpiresAt}, nil
 }
 func (s *service) Provision(ctx context.Context, req *v1.ProvisionRequest) (*v1.Sandbox, error) {
 	p, err := s.lifecyclePrincipal(ctx)

@@ -36,6 +36,9 @@ func (b *runtimeStub) Create(_ context.Context, i runtime.Intent) (runtime.Obser
 }
 func (b *runtimeStub) Start(_ context.Context, _ runtime.Intent, _ runtime.Observation) (runtime.Observation, error) {
 	b.o.Ready = true
+	if b.o.Profile.WorkspaceTTLSeconds != 0 {
+		b.o.RunEpoch = "test-epoch"
+	}
 	return b.o, nil
 }
 func (b *runtimeStub) Retire(_ context.Context, _ runtime.Intent, _ runtime.Observation) error {
@@ -175,5 +178,95 @@ func testLifecycleRPC(t *testing.T, enabled bool) {
 	r, e = a.Retire(ctx, retire)
 	if e != nil || r.State != v1.SandboxState_SANDBOX_STATE_RETIRED {
 		t.Fatalf("%v %v", r, e)
+	}
+}
+
+func TestWorkspaceConsumerOverMTLS(t *testing.T) {
+	ca := newAuthority(t)
+	srvCert := issue(t, ca, 2, true)
+	owner := issue(t, ca, 3, false)
+	other := issue(t, ca, 4, false)
+	grants := []policy.Grant{{Capability: "dev-workspace", Actions: []policy.Action{policy.Provision, policy.Inspect, policy.Retire, policy.Execute, policy.GetOperation, policy.CancelOperation}}}
+	p, e := policy.New(policy.Config{Profiles: []policy.Profile{{ID: "dev-v1", Runtime: "docker", ImageDigest: "sha256:" + strings.Repeat("a", 64), CPUMillicores: 1000, MemoryBytes: 1 << 30, DiskBytes: 1 << 30, PIDs: 64, MaxExecutionSeconds: 60, MaxOutputBytes: 1024, WorkspaceTTLSeconds: 600}}, Capabilities: []policy.Capability{{Name: "dev-workspace", ProfileID: "dev-v1"}}, Principals: []policy.Principal{{ID: "agent-one", CertificateSHA256: []string{fingerprint(owner)}, Grants: grants}, {ID: "agent-two", CertificateSHA256: []string{fingerprint(other)}, Grants: grants}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	dir := t.TempDir()
+	if e = os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	l, e := lifecycle.Open(filepath.Join(dir, "workspace.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer l.Close()
+	life, e := lifecycle.New(l, p, map[string]runtime.Backend{"docker": &runtimeStub{}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	life.EnableExecution()
+	life.EnableWorkspaces()
+	defer life.Close()
+	srv, e := NewWithLifecycle(p, srvCert, ca.pool, life)
+	if e != nil {
+		t.Fatal(e)
+	}
+	listener, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer listener.Close()
+	go srv.Serve(listener)
+	defer srv.Stop()
+	connect := func(cert tls.Certificate) *consumer.Client {
+		c, e := consumer.Dial(consumer.TLSConfig{Address: listener.Addr().String(), Certificate: cert, Roots: ca.pool})
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	a, b := connect(owner), connect(other)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, e := a.Submit(ctx, consumer.Request{JobID: "wrong", Capability: "dev-workspace", Argv: []string{"true"}}); e != consumer.ErrUnavailable {
+		t.Fatal(e)
+	}
+	w, e := a.OpenWorkspace(ctx, "project", "dev-workspace")
+	if e != nil || !w.Workspace || w.ExpiresUnix <= time.Now().Unix() {
+		t.Fatal(w, e)
+	}
+	same, e := a.OpenWorkspace(ctx, "project", "dev-workspace")
+	if e != nil || same.Id != w.Id || same.ExpiresUnix != w.ExpiresUnix {
+		t.Fatal(same, e)
+	}
+	if _, e := b.RunWorkspace(ctx, w.Id, w.Generation, "steal", []string{"true"}, nil); status.Code(e) != codes.PermissionDenied {
+		t.Fatal(e)
+	}
+	step := func(id, value string) *v1.Operation {
+		o, e := a.RunWorkspace(ctx, w.Id, w.Generation, id, []string{"echo"}, []byte(value))
+		if e != nil {
+			t.Fatal(e)
+		}
+		done, e := a.Wait(ctx, o.Id)
+		if e != nil || done.State != v1.OperationState_OPERATION_STATE_SUCCEEDED || string(done.Stdout) != value {
+			t.Fatal(done, e)
+		}
+		return done
+	}
+	first := step("first", "one")
+	second := step("second", "two")
+	if first.Id == second.Id || step("first", "one").Id != first.Id {
+		t.Fatal("lost durable history")
+	}
+	if _, e := b.API().GetOperation(ctx, &v1.GetOperationRequest{OperationId: first.Id}); status.Code(e) != codes.PermissionDenied {
+		t.Fatal(e)
+	}
+	retired, e := a.API().Retire(ctx, &v1.RetireRequest{SandboxId: w.Id, Generation: w.Generation, IdempotencyKey: "retire"})
+	if e != nil || retired.State != v1.SandboxState_SANDBOX_STATE_RETIRED {
+		t.Fatal(retired, e)
+	}
+	if step("first", "one").Id != first.Id {
+		t.Fatal("historical retry after retirement")
 	}
 }

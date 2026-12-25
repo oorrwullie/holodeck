@@ -33,6 +33,8 @@ type Intent struct {
 type Observation struct {
 	Identity  Identity
 	BackendID string
+	// RunEpoch identifies a particular running incarnation for reusable workspaces.
+	RunEpoch string
 	// Profile must reflect enforced configuration, not labels supplied at provision.
 	Profile policy.Profile
 	Ready   bool
@@ -66,9 +68,9 @@ type Backend interface {
 	Retire(context.Context, Intent, Observation) error
 }
 
-// Executor runs one non-interactive argv invocation inside an already verified
-// sandbox. The supervisor owns its deadline and destroys the sandbox afterward,
-// including on ambiguous outcomes. Implementations must never run argv on host.
+// Executor runs one non-interactive argv invocation in a verified sandbox.
+// The supervisor owns its deadline and retains only verified reusable workspaces
+// on complete normal outcomes. Implementations must never run argv on host.
 const MaxInputBytes = 512 << 10
 
 type Executor interface {

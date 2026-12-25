@@ -129,10 +129,14 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
-		f.object = &inspected{ID: id, Name: "/" + name(i.Identity), Image: i.Profile.ImageDigest, Config: &f.createBody.config, HostConfig: &f.createBody.HostConfig, State: &struct{ Running, Paused, Restarting, Dead bool }{}, NetworkSettings: &struct{ Networks map[string]json.RawMessage }{Networks: map[string]json.RawMessage{"none": json.RawMessage("{}")}}}
+		f.object = &inspected{ID: id, Name: "/" + name(i.Identity), Image: i.Profile.ImageDigest, Config: &f.createBody.config, HostConfig: &f.createBody.HostConfig, State: &struct {
+			Running, Paused, Restarting, Dead bool
+			StartedAt                         string
+		}{}, NetworkSettings: &struct{ Networks map[string]json.RawMessage }{Networks: map[string]json.RawMessage{"none": json.RawMessage("{}")}}}
 		w.WriteHeader(201)
 	case path == "/containers/"+id+"/start" && r.Method == "POST" && f.object != nil:
 		f.object.State.Running = true
+		f.object.State.StartedAt = "2026-12-25T10:00:00.123456789Z"
 		w.WriteHeader(204)
 	case r.Method == "GET" && strings.HasSuffix(path, "/json") && (path == "/containers/"+name(i.Identity)+"/json" || path == "/containers/"+id+"/json"):
 		if f.object == nil || (path == "/containers/"+id+"/json" && f.object.ID != id) {
@@ -331,5 +335,38 @@ func TestProductionUnixTransport(t *testing.T) {
 	defer b.Close()
 	if _, err = b.Inspect(context.Background(), intent(), ""); !errors.Is(err, runtime.ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceFiniteLifetimeAndIncarnation(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture()
+	b, e := fixtureBackend(t, f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer b.Close()
+	i := intent()
+	i.Profile.WorkspaceTTLSeconds = 600
+	o, e := b.Create(ctx, i)
+	if e != nil || o.Ready {
+		t.Fatal(o, e)
+	}
+	o, e = b.Start(ctx, i, o)
+	if e != nil || !o.Ready || o.RunEpoch == "" {
+		t.Fatal(o, e)
+	}
+	f.mu.Lock()
+	if len(f.createBody.Cmd) != 1 || f.createBody.Cmd[0] != "600" {
+		t.Error("unbounded runtime lifetime")
+	}
+	f.object.State.StartedAt = "2026-12-25T10:00:01Z"
+	f.mu.Unlock()
+	after, e := b.Inspect(ctx, i, o.BackendID)
+	if e != nil || after.RunEpoch == o.RunEpoch {
+		t.Fatal(after, e)
+	}
+	if _, e = b.Execute(ctx, i, o, []string{"true"}, nil); !errors.Is(e, runtime.ErrIsolationUnverified) {
+		t.Fatal(e)
 	}
 }
