@@ -43,3 +43,10 @@ Agents can use the [MCP bridge](docs/mcp.md) over stdio or explicitly configured
 For database-backed development use the separate [PostgreSQL workspace profile](docs/postgres-workspaces.md).
 
 See [operational hardening](docs/operations.md) for aggregate host budgets, inventory checks, leases and offline maintenance.
+
+### Release and host acceptance
+
+See [verified release assembly and dedicated-host acceptance](docs/release-acceptance.md)
+for the ARM64/AMD64 package, deterministic synthetic fixture, combined policy
+and staged CLI-to-MCP acceptance suite. A passing automated report is not a
+production deployment or substitute for independent host acceptance.

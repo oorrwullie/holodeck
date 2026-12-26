@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -33,7 +34,7 @@ def main():
         return result.stdout
 
     w = json.loads(call("open-workspace", session, args.capability))
-    sid, gen = w["id"], w["generation"]
+    sid, gen = w["id"], str(w["generation"])
     print("Workspace:", sid, flush=True)
 
     def step(name, *argv):
@@ -48,10 +49,15 @@ def main():
         repo = root / "source"
         repo.mkdir()
 
+        env = {**os.environ, "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z",
+               "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"}
+
         def git(*argv):
-            return subprocess.check_output(["git", "-C", str(repo), *argv], stderr=subprocess.DEVNULL).strip()
+            return subprocess.check_output(["git", "-C", str(repo), *argv], env=env, stderr=subprocess.DEVNULL).strip()
 
         git("init", "--object-format=sha1", "-b", "main")
+        git("config", "core.hooksPath", os.devnull)
         git("config", "user.name", "Acceptance Fixture")
         git("config", "user.email", "fixture@example.invalid")
         (repo / "go.mod").write_text("module example.invalid/fixture\n\ngo 1.26\n")
@@ -76,7 +82,7 @@ def main():
         step("-name", "git", "-C", "project", "config", "user.name", "Acceptance Fixture")
         step("-email", "git", "-C", "project", "config", "user.email", "fixture@example.invalid")
         step("-add", "git", "-C", "project", "add", "main.go")
-        step("-commit", "git", "-C", "project", "commit", "-m", "checkpoint")
+        step("-commit", "env", "GIT_AUTHOR_DATE=2000-01-02T00:00:00Z", "GIT_COMMITTER_DATE=2000-01-02T00:00:00Z", "git", "-C", "project", "commit", "-m", "checkpoint")
         commit = step("-rev", "git", "-C", "project", "rev-parse", "HEAD").decode().strip()
         tree = step("-tree", "git", "-C", "project", "rev-parse", "HEAD^{tree}").decode().strip()
         call("export-checkpoint", sid, gen, session + "-checkpoint", "project", commit, tree, "checkpoint.gz", output=root / "checkpoint.gz")
