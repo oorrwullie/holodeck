@@ -28,3 +28,16 @@ func TestExamplePolicyAndStrictParsing(t *testing.T) {
 		t.Fatal("oversized policy accepted")
 	}
 }
+
+func TestMaintenanceRequiresExistingLedger(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.db")
+	if e := maintenance("status", "", "policy.json", "/does/not/exist", path); e == nil {
+		t.Fatal("maintenance created ledger")
+	}
+	if _, e := os.Stat(path); !os.IsNotExist(e) {
+		t.Fatal(e)
+	}
+	if e := maintenance("delete", "sandbox", "policy.json", "/does/not/exist", path); e == nil {
+		t.Fatal("unexpected maintenance action")
+	}
+}

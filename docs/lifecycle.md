@@ -11,15 +11,15 @@ A private local bbolt database is the authoritative intent ledger. It uses an ex
 - Verify ownership, actual configuration and stable backend ID. Persist the ID before starting. Starting verifies the already-created ID; it cannot create a replacement.
 - Persist retirement intent before deleting. Inspect by the stable ID and exact identity; verify absence after deletion. A reused name or renamed resource is not treated as safe absence.
 - On startup reconcile nonterminal records before accepting connections. Unavailable observations block recovery; mismatches are quarantined. Changed/revoked policy does not authorize automatic creation or deletion.
-- Quarantine is a durable terminal state requiring human investigation. Holodeck does not silently delete unknown containers, reset the ledger, or reclaim quarantined capacity.
+- Quarantine is a durable terminal state requiring human investigation. Holodeck does not silently delete unknown containers, reset the ledger, or automatically reclaim quarantined capacity. A local offline operator can release a known quarantine only after exact verified absence. See [operations](operations.md).
 
-Keys are 1–128 ASCII letters, digits, dots, dashes or underscores; scoped to the authenticated owner and action. Provision retries return the same sandbox or conflict if capability/profile differs. Retirement requires the same sandbox generation and key. Records are never reused. Current prototype limits: eight nonretired records per host, 4096 total records including tombstones, no automatic tombstone expiry. These conservative host-wide ceilings are not tenant quotas; operator capacity management and orphan inventory are future work.
+Keys are 1–128 ASCII letters, digits, dots, dashes or underscores; scoped to the authenticated owner and action. Provision retries return the same sandbox or conflict if capability/profile differs. Retirement requires the same sandbox generation and key. Records are never reused. Host-wide reservations are controlled by the explicit administrator capacity policy, with at most eight nonretired records and 4,096 total records including tombstones. There is no automatic tombstone expiry. See [operations](operations.md) for aggregate resources, inventory fencing and abandoned disposable cleanup.
 
 ## First adapter: rootless Docker
 
 Dedicated Linux test host only. Configure rootless Docker under a dedicated unprivileged host account, cgroup v2 with systemd and delegated CPU/memory/PID controllers; builtin seccomp required. Holodeck checks the Docker API info before runtime operations. The adapter uses a fixed API v1.44 over a local Unix socket; Docker must support that version. Do not expose the Docker socket to agents, the network, or containers.
 
-Administrators preload a reviewed Linux image containing /bin/sleep supporting the infinity argument. The Docker profile's image_digest is the exact local Docker image ID (sha256 of image config), **not** a tag or registry manifest digest. Images with declared volumes are rejected. The image is trusted administrator material and must not contain credentials, sensitive environment defaults or unexpected programs. No pull is performed.
+Administrators preload a reviewed Linux image containing /bin/sleep supporting finite seconds. The Docker profile's image_digest is the exact local Docker image ID (sha256 of image config), **not** a tag or registry manifest digest. Images with declared volumes are rejected. The image is trusted administrator material and must not contain credentials, sensitive environment defaults or unexpected programs. No pull is performed.
 
 Containers use UID:GID 10001:10001, an immutable root filesystem, no network, dropped capabilities, no-new-privileges, private IPC/cgroup namespaces, no host mounts/devices/ports, no restart policy, bounded memory/no swap, CPU and PID limits, and no Docker log file. Workspace and temporary storage are bounded tmpfs; the disk budget includes 16 MiB /tmp and 8 MiB /dev/shm. Minimum memory and disk are 32 MiB. Tmpfs consumes memory, not persistent disk; **the workspace does not survive a container stop or host reboot**. Persistent development storage is deliberately deferred. Actual enforcement must be confirmed on the target kernel/runtime.
 
@@ -31,7 +31,7 @@ holodeckd -policy config.local.json -tls-cert server.crt -tls-key server.key \
   -state /var/lib/holodeck-private/ledger.db
 ```
 
-Both socket and state are required together to enable lifecycle; otherwise the daemon exposes discovery only. The socket and ledger cannot be chosen by RPC callers. Server binds loopback by default.
+Both socket and state (and an explicit capacity budget in policy) are required together to enable lifecycle; otherwise the daemon exposes discovery only. The socket and ledger cannot be chosen by RPC callers. Server binds loopback by default.
 
 ## Validation boundary
 

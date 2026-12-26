@@ -1,4 +1,5 @@
 {
+  "capacity": {"max_active":2,"cpu_millicores":4000,"memory_bytes":2147483648,"disk_bytes":2147483648,"pids":256},
   "profiles": [{
     "id": "go-offline-v2",
     "runtime": "docker",

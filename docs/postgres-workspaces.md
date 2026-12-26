@@ -42,7 +42,7 @@ docker image inspect holodeck-go-postgres17:local --format '{{.Id}}'
 
 Use the exact resulting image ID and authorized certificate fingerprint in
 a private copy of `deploy/policy.go-postgres-workspace.example.json`.
-The example fixes CPU, memory (1.5 GiB), total writable storage (768 MiB),
+The example reserves a host budget for at most two simultaneous database workspaces (3 GiB memory total). Review the [host capacity contract](operations.md) before using it. Each workspace fixes CPU, memory (1.5 GiB), total writable storage (768 MiB),
 PIDs, command deadline and workspace lifetime. Size host capacity to
 accommodate these limits and Go's build/cache footprint; tmpfs consumes
 memory, not persistent disk. Do not increase runtime parameters per agent

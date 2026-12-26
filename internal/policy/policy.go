@@ -90,6 +90,7 @@ type Principal struct {
 	Grants            []Grant  `json:"grants"`
 }
 type Config struct {
+	Capacity     *Capacity    `json:"capacity,omitempty"`
 	Profiles     []Profile    `json:"profiles"`
 	Capabilities []Capability `json:"capabilities"`
 	Principals   []Principal  `json:"principals"`
@@ -106,21 +107,34 @@ type Resource struct {
 	ProfileID  string
 }
 type Policy struct {
-	profiles     map[string]Profile
-	capabilities map[string]string
-	identities   map[string]string
-	grants       map[string]map[string]map[Action]bool
+	capacity         Capacity
+	explicitCapacity bool
+	profiles         map[string]Profile
+	capabilities     map[string]string
+	identities       map[string]string
+	grants           map[string]map[string]map[Action]bool
 }
 
 // New copies and validates all inputs before exposing any authorization decision.
 func New(cfg Config) (*Policy, error) {
 	p := &Policy{profiles: map[string]Profile{}, capabilities: map[string]string{}, identities: map[string]string{}, grants: map[string]map[string]map[Action]bool{}}
+	p.capacity = DefaultCapacity()
+	if cfg.Capacity != nil {
+		p.capacity = *cfg.Capacity
+		p.explicitCapacity = true
+	}
+	if err := p.capacity.validate(); err != nil {
+		return nil, err
+	}
 	if len(cfg.Profiles) == 0 || len(cfg.Capabilities) == 0 || len(cfg.Principals) == 0 {
 		return nil, errors.New("empty policy")
 	}
 	for _, v := range cfg.Profiles {
 		if err := v.validate(); err != nil {
 			return nil, fmt.Errorf("profile: %w", err)
+		}
+		if !p.capacity.Fits(v) {
+			return nil, errors.New("profile exceeds aggregate capacity")
 		}
 		if _, ok := p.profiles[v.ID]; ok {
 			return nil, errors.New("duplicate profile")

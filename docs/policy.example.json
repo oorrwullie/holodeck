@@ -1,4 +1,5 @@
 {
+  "capacity": {"max_active":1,"cpu_millicores":2000,"memory_bytes":1073741824,"disk_bytes":4294967296,"pids":256},
   "profiles": [
     {
       "id": "go-validation-v1",

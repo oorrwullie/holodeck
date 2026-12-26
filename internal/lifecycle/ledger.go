@@ -35,6 +35,7 @@ type Record struct {
 	ExecutionKey    string
 	ExecutionHash   string
 	ExpiresAt       int64
+	UnusedExpiresAt int64
 	RunEpoch        string
 	ExecutionCount  uint32
 }
@@ -98,6 +99,9 @@ func (l *Ledger) records() ([]Record, error) {
 			}
 			if r.Intent.Identity.SandboxID != string(k) || !validID(string(k)) || r.Intent.Identity.Generation != 1 || !validKey(r.ProvisionKey) {
 				return errors.New("invalid ledger record")
+			}
+			if r.UnusedExpiresAt < 0 || (r.Intent.Profile.WorkspaceTTLSeconds != 0 && r.UnusedExpiresAt != 0) {
+				return errors.New("invalid disposable lease")
 			}
 			if (r.Intent.Profile.WorkspaceTTLSeconds != 0) != (r.ExpiresAt > 0) {
 				return errors.New("invalid workspace expiry")

@@ -39,6 +39,8 @@ func lifecycleResponse(r lifecycle.Record, err error) (*v1.Sandbox, error) {
 			return nil, status.Error(codes.ResourceExhausted, "sandbox capacity exhausted")
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			return nil, status.FromContextError(err).Err()
+		case errors.Is(err, lifecycle.ErrInventory):
+			return nil, status.Error(codes.Unavailable, "runtime inventory inconsistent; operator review required")
 		case errors.Is(err, runtime.ErrUnavailable):
 			return nil, status.Error(codes.Unavailable, "runtime outcome unavailable; retry with original key")
 		default:

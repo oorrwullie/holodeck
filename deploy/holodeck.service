@@ -2,6 +2,8 @@
 Description=Holodeck isolated sandbox supervisor (rootless)
 Requires=docker.service
 After=docker.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple

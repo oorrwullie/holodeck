@@ -22,7 +22,7 @@ var (
 )
 
 const (
-	maxActive  = 8
+	maxActive  = policy.MaxActive
 	maxRecords = 4096
 )
 
@@ -98,7 +98,6 @@ func (s *Service) Provision(ctx context.Context, owner, capability, key string) 
 	if err != nil {
 		return Record{}, err
 	}
-	active := 0
 	for _, r := range records {
 		if r.Intent.Identity.Owner == owner && r.ProvisionKey == key {
 			if r.Intent.Identity.Capability != capability || r.Intent.Profile != p {
@@ -110,20 +109,31 @@ func (s *Service) Provision(ctx context.Context, owner, capability, key string) 
 			if r.expired(time.Now()) {
 				return s.expire(ctx, r)
 			}
+			if r.State == Provisioning {
+				if !reservation(records).within(s.policy.Capacity()) {
+					return Record{}, ErrCapacity
+				}
+				if err := s.checkInventory(ctx, records); err != nil {
+					return Record{}, err
+				}
+			}
 			return s.reconcile(ctx, r)
 		}
-		if r.State != Retired {
-			active++
-		}
 	}
-	if len(records) >= maxRecords || active >= maxActive {
+	if len(records) >= maxRecords || !reservation(records).add(p).within(s.policy.Capacity()) {
 		return Record{}, ErrCapacity
+	}
+	if err := s.checkInventory(ctx, records); err != nil {
+		return Record{}, err
 	}
 	if s.backends[p.Runtime] == nil {
 		return Record{}, runtime.ErrUnavailable
 	}
 	id := runtime.Identity{SandboxID: newID(), Generation: 1, OperationID: newID(), Owner: owner, Capability: capability, ProfileID: p.ID}
 	r := Record{Intent: runtime.Intent{Identity: id, Profile: p}, ProvisionKey: key}
+	if p.WorkspaceTTLSeconds == 0 {
+		r.UnusedExpiresAt = time.Now().Add(disposableIdleTTL).Unix()
+	}
 	if p.WorkspaceTTLSeconds != 0 {
 		r.ExpiresAt = time.Now().Add(time.Duration(p.WorkspaceTTLSeconds) * time.Second).Unix()
 	}
@@ -164,12 +174,12 @@ func (s *Service) Inspect(ctx context.Context, owner, id string) (Record, error)
 		return Record{}, err
 	}
 	// Inspect is not permission to create or delete. Only observe ready sandboxes.
-	if r.State != Ready {
-		return r, nil
-	}
-	if r.expired(time.Now()) {
+	if (r.State == Ready || r.State == Provisioning) && r.expired(time.Now()) {
 		// Read-only projection until the supervisor reaps the resource.
 		r.State = Retiring
+		return r, nil
+	}
+	if r.State != Ready {
 		return r, nil
 	}
 	return s.reconcile(ctx, r)
@@ -280,6 +290,13 @@ func (s *Service) reconcile(ctx context.Context, r Record) (Record, error) {
 		return s.save(r, Quarantined)
 	}
 	r.BackendID = obs.BackendID
+	if r.State == Provisioning && r.expired(time.Now()) {
+		r, err = s.save(r, Provisioning)
+		if err != nil {
+			return Record{}, err
+		}
+		return s.expire(ctx, r)
+	}
 	switch r.State {
 	case Provisioning:
 		if !obs.Ready {
@@ -306,6 +323,9 @@ func (s *Service) reconcile(ctx context.Context, r Record) (Record, error) {
 				return s.save(r, Quarantined)
 			}
 			r.RunEpoch = obs.RunEpoch
+		}
+		if r.expired(time.Now()) {
+			return s.expire(ctx, r)
 		}
 		return s.save(r, Ready)
 	case Ready:
@@ -347,6 +367,9 @@ func (s *Service) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := s.checkInventory(ctx, records); err != nil {
+		return err
+	}
 	for _, r := range records {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -357,17 +380,30 @@ func (s *Service) Recover(ctx context.Context) error {
 			}
 			continue
 		}
+		if r.Intent.Profile.WorkspaceTTLSeconds == 0 && r.UnusedExpiresAt == 0 && r.ExecutionID == "" && (r.State == Provisioning || r.State == Ready) {
+			r.UnusedExpiresAt = time.Now().Add(disposableIdleTTL).Unix()
+			if err := s.ledger.put(r); err != nil {
+				return err
+			}
+		}
 		if r.expired(time.Now()) || (r.Intent.Profile.WorkspaceTTLSeconds != 0 && !s.WorkspaceEnabled()) {
 			if _, err := s.expire(ctx, r); err != nil {
 				return err
 			}
 			continue
 		}
+		if r.State == Provisioning && !reservation(records).within(s.policy.Capacity()) {
+			continue
+		}
 		if _, err := s.reconcile(ctx, r); err != nil {
 			return err
 		}
 	}
-	return nil
+	records, err = s.ledger.records()
+	if err != nil {
+		return err
+	}
+	return s.checkInventory(ctx, records)
 }
 
 func (s *Service) lock(ctx context.Context) error {

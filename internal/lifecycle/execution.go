@@ -126,6 +126,9 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	if r.Intent.Profile.WorkspaceTTLSeconds != 0 && r.ExecutionCount >= maxWorkspaceOperations {
 		return Operation{}, ErrCapacity
 	}
+	if err := s.checkInventory(ctx, records); err != nil {
+		return Operation{}, err
+	}
 	b := s.backends[r.Intent.Profile.Runtime]
 	executor, ok := b.(runtime.Executor)
 	if !ok {
@@ -140,6 +143,12 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	}
 	if err != nil {
 		return Operation{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Operation{}, err
+	}
+	if r.expired(time.Now()) {
+		return Operation{}, ErrBusy
 	}
 	o := Operation{ID: newID(), SandboxID: id, Generation: generation, State: Running}
 	r.State = Executing

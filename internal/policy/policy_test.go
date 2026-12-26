@@ -112,3 +112,27 @@ func TestInvalidPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestAggregateCapacityPolicy(t *testing.T) {
+	cfg := fixture()
+	p, e := New(cfg)
+	if e != nil || p.Capacity() != DefaultCapacity() {
+		t.Fatal(p, e)
+	}
+	for _, c := range []Capacity{{}, {MaxActive: 9, CPUMillicores: 1000, MemoryBytes: 1 << 30, DiskBytes: 1 << 30, PIDs: 128}, {MaxActive: 1, CPUMillicores: 1000, MemoryBytes: 1, DiskBytes: 1 << 30, PIDs: 128}, {MaxActive: 1, CPUMillicores: 1000, MemoryBytes: 1 << 30, DiskBytes: 1 << 30, PIDs: 127}} {
+		cfg.Capacity = &c
+		if _, e := New(cfg); e == nil {
+			t.Fatal("accepted invalid capacity", c)
+		}
+	}
+	c := Capacity{MaxActive: 2, CPUMillicores: 2000, MemoryBytes: 2 << 30, DiskBytes: 2 << 30, PIDs: 256}
+	cfg.Capacity = &c
+	p, e = New(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c.MemoryBytes = 1
+	if p.Capacity().MemoryBytes != 2<<30 {
+		t.Fatal("mutated compiled capacity")
+	}
+}
