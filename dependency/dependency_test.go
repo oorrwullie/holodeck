@@ -29,12 +29,16 @@ func write(t *testing.T, name string, data []byte) {
 }
 func proxyFixture(t *testing.T, value string) string {
 	t.Helper()
+	return proxyFixtureMod(t, value, "")
+}
+func proxyFixtureMod(t *testing.T, value, extra string) string {
+	t.Helper()
 	root := t.TempDir()
 	d := filepath.Join(root, fixtureModule, "@v")
 	if e := os.MkdirAll(d, 0700); e != nil {
 		t.Fatal(e)
 	}
-	mod := "module " + fixtureModule + "\n\ngo 1.23\n"
+	mod := "module " + fixtureModule + "\n\ngo 1.23\n" + extra
 	write(t, filepath.Join(d, fixtureVersion+".mod"), []byte(mod))
 	write(t, filepath.Join(d, fixtureVersion+".info"), []byte(`{"Version":"v1.0.0","Time":"2026-01-01T00:00:00Z"}`))
 	var buf bytes.Buffer
@@ -62,12 +66,20 @@ func sourceFixture(t *testing.T, proxy string) (string, string) {
 	write(t, filepath.Join(src, "main.go"), []byte("package consumer\n\nimport \""+fixtureModule+"\"\n\nfunc Value() int { return dep.Value() }\n"))
 	write(t, filepath.Join(src, "main_test.go"), []byte("package consumer\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 42 {\n\t\tt.Fatal(\"bad dependency\")\n\t}\n}\n"))
 	goPath := filepath.Join(runtime.GOROOT(), "bin", "go")
-	cmd := exec.Command(goPath, "mod", "download", "all")
+	cmd := exec.Command(goPath, "mod", "download", "-json", fixtureModule+"@"+fixtureVersion)
 	cmd.Dir = src
 	cmd.Env = []string{"PATH=" + filepath.Dir(goPath), "HOME=" + t.TempDir(), "GOMODCACHE=" + cache, "GOCACHE=" + t.TempDir(), "GOPROXY=" + (&url.URL{Scheme: "file", Path: proxy}).String(), "GOSUMDB=off", "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off", "GOVCS=*:off", "GOTELEMETRY=off", "GOFLAGS=-modcacherw"}
-	if out, e := cmd.CombinedOutput(); e != nil {
-		t.Fatalf("fixture seed: %s %v", out, e)
+	out, e := cmd.Output()
+	if e != nil {
+		t.Fatalf("fixture seed: %v", e)
 	}
+	var d downloaded
+	if e = json.Unmarshal(out, &d); e != nil || d.Sum == "" || d.GoModSum == "" {
+		t.Fatalf("missing fixture checksums: %v", e)
+	}
+	// Record exactly the reviewed selected module hashes, not the unused
+	// transitive graph. Go independently computed both values from the local proxy.
+	write(t, filepath.Join(src, "go.sum"), []byte(fixtureModule+" "+fixtureVersion+" "+d.Sum+"\n"+fixtureModule+" "+fixtureVersion+"/go.mod "+d.GoModSum+"\n"))
 	return src, goPath
 }
 func capture(t *testing.T, src string) snapshot.Bundle {
@@ -266,4 +278,22 @@ func TestLocalOfflineDependencyBuild(t *testing.T) {
 	}
 	raw, _ := json.Marshal(m)
 	t.Logf("verified %d proxy objects; manifest bytes %d", len(m.Files), len(raw))
+}
+
+// A tidy root need not lock unused dependencies-of-dependencies. Requiring
+// "download all" incorrectly forced additional zip sums into real projects.
+func TestSealsSelectedRequirementsWithoutUnusedGraph(t *testing.T) {
+	proxy := proxyFixtureMod(t, "42", "\nrequire example.invalid/unused v1.0.0\n")
+	src, goPath := sourceFixture(t, proxy)
+	b := capture(t, src)
+	dest := filepath.Join(t.TempDir(), "deps")
+	m, _, err := Build(context.Background(), goPath, proxy, dest, b)
+	if err != nil || len(m.Files) != 3 {
+		t.Fatal(m, err)
+	}
+	for _, f := range m.Files {
+		if strings.Contains(f.Path, "unused") {
+			t.Fatal("unselected module sealed")
+		}
+	}
 }

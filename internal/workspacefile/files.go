@@ -355,6 +355,21 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 		// It remains within the bounded tmpfs and expires with the workspace.
 		_ = root.RemoveAll(dir)
 		return json.NewEncoder(out).Encode(m.File)
+	case "restore":
+		// Top-level new destination only; source is an ordinary bounded
+		// workspace file. Caller pins both Git IDs and exact wire digest.
+		if len(args) != 6 || !transfer.ValidPath(args[1]) || !transfer.ValidPath(args[5]) ||
+			strings.Contains(args[5], "/") || strings.EqualFold(args[5], ".git") || !transfer.ValidDigest(args[4]) {
+			return transfer.ErrInvalid
+		}
+		data, e := readBound(root, args[1], snapshot.MaxEncoded)
+		if e != nil {
+			return e
+		}
+		if e = snapshot.Restore(ctx, bytes.NewReader(data), args[2], args[3], args[4], filepath.Join(rootPath, args[5])); e != nil {
+			return e
+		}
+		return json.NewEncoder(out).Encode(map[string]string{"commit": args[2], "tree": args[3], "bundle_sha256": args[4], "repository": args[5]})
 	case "capture":
 		if len(args) != 6 || !transfer.ValidPath(args[2]) || !transfer.ValidPath(args[5]) {
 			return transfer.ErrInvalid

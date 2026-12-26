@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -130,11 +131,29 @@ func Build(ctx context.Context, goPath, localProxy, destination string, b snapsh
 	if e != nil {
 		return m, "", e
 	}
-	var config struct{ Replace []json.RawMessage }
+	var config struct {
+		Replace []json.RawMessage
+		Require []struct{ Path, Version string }
+	}
 	if json.Unmarshal(edit, &config) != nil || len(config.Replace) != 0 {
 		return m, "", ErrInvalid
 	}
-	raw, e := goCommand(ctx, goPath, src, env, "mod", "download", "-json", "all")
+	// Modern tidy go.mod files declare the selected direct and indirect
+	// build requirements. Download those, not "all" (which also downloads
+	// unrelated transitive/test-only modules and can demand sums that tidy
+	// intentionally removes). Each selected triplet is still fully locked.
+	required := make(map[string]bool, len(config.Require))
+	for _, r := range config.Require {
+		key := r.Path + " " + r.Version
+		if r.Path == "" || r.Version == "" || required[key] || len(required) >= MaxFiles/3 {
+			return m, "", ErrInvalid
+		}
+		if sums[key] == "" || sums[key+"/go.mod"] == "" {
+			return m, "", fmt.Errorf("%w: selected module checksum missing", ErrIntegrity)
+		}
+		required[key] = true
+	}
+	raw, e := goCommand(ctx, goPath, src, env, "mod", "download", "-json")
 	if e != nil {
 		return m, "", e
 	}
@@ -148,7 +167,7 @@ func Build(ctx context.Context, goPath, localProxy, destination string, b snapsh
 		e = nil
 	}
 	if e != nil || !bytes.Equal(current, sum) {
-		return m, "", ErrIntegrity
+		return m, "", fmt.Errorf("%w: dependency acquisition changed committed go.sum", ErrIntegrity)
 	}
 	// Publish only a new complete verified artifact. Build in a temporary sibling
 	// directory; never overwrite an existing reviewed artifact.
@@ -173,6 +192,11 @@ func Build(ctx context.Context, goPath, localProxy, destination string, b snapsh
 		if e != nil || d.Error != "" || d.Path == "" || d.Version == "" || d.Sum == "" || d.GoModSum == "" || sums[d.Path+" "+d.Version] != d.Sum || sums[d.Path+" "+d.Version+"/go.mod"] != d.GoModSum {
 			return m, "", ErrIntegrity
 		}
+		key := d.Path + " " + d.Version
+		if !required[key] {
+			return m, "", fmt.Errorf("%w: unexpected or duplicate selected module", ErrIntegrity)
+		}
+		delete(required, key)
 		for _, part := range []struct{ name, suffix string }{{d.Info, ".info"}, {d.GoMod, ".mod"}, {d.Zip, ".zip"}} {
 			if !filepath.IsAbs(part.name) {
 				return m, "", ErrInvalid
@@ -209,6 +233,9 @@ func Build(ctx context.Context, goPath, localProxy, destination string, b snapsh
 			}
 			m.Files = append(m.Files, File{Path: rel, Size: int64(len(data)), SHA256: Digest(data)})
 		}
+	}
+	if len(required) != 0 {
+		return m, "", fmt.Errorf("%w: selected module missing from download", ErrIntegrity)
 	}
 	digest, e := writeManifest(staging, m)
 	if e != nil {

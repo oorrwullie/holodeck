@@ -31,6 +31,7 @@ ASSETS = (
     "docs/workspaces.md", "docs/workspace-transfer.md", "docs/checkpoint-validation.md",
     "docs/dependencies.md", "docs/mcp.md", "docs/postgres-workspaces.md",
     "docs/operations.md", "docs/release-acceptance.md", "docs/policy.example.json",
+    "docs/project-development.md", "deploy/project.py", "deploy/policy.go-project.example.json",
     "docs/chatgpt-site.md", "integrations/chatgpt-site/tools.json",
     "integrations/chatgpt-site/worker.mjs", "integrations/chatgpt-site/build.mjs",
 )
