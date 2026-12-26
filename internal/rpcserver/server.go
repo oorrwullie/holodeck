@@ -63,7 +63,7 @@ func (s *service) GetCapabilities(ctx context.Context, _ *v1.GetCapabilitiesRequ
 	if !ok || principal == "" {
 		return nil, status.Error(codes.Unauthenticated, "client certificate required")
 	}
-	resp := &v1.GetCapabilitiesResponse{ExecutionReady: false, LifecycleReady: s.lifecycle != nil}
+	resp := &v1.GetCapabilitiesResponse{ExecutionReady: s.lifecycle.ExecutionEnabled(), LifecycleReady: s.lifecycle != nil}
 	for _, c := range s.policy.Discover(principal) {
 		capability := &v1.Capability{Name: c.Name, ProfileId: c.ProfileID}
 		for _, a := range c.Actions {

@@ -65,3 +65,15 @@ type Backend interface {
 	Inspect(context.Context, Intent, string) (Observation, error)
 	Retire(context.Context, Intent, Observation) error
 }
+
+// Executor runs one non-interactive argv invocation inside an already verified
+// sandbox. The supervisor owns its deadline and destroys the sandbox afterward,
+// including on ambiguous outcomes. Implementations must never run argv on host.
+type Executor interface {
+	Execute(context.Context, Intent, Observation, []string) (ExecutionResult, error)
+}
+type ExecutionResult struct {
+	ExitCode       int32
+	Stdout, Stderr []byte
+	Truncated      bool
+}

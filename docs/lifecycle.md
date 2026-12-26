@@ -1,6 +1,6 @@
 # Sandbox lifecycle (milestone 2)
 
-The authenticated caller selects a capability and idempotency key. Holodeck alone chooses the runtime, image and limits. Provision, inspect and retire have independent grants. Execution, operation retrieval and cancellation remain disabled. Discovery reports whether the lifecycle service is configured, not a live per-profile health guarantee.
+The authenticated caller selects a capability and idempotency key. Holodeck alone chooses the runtime, image and limits. Provision, inspect and retire have independent grants. Execution, operation retrieval and cancellation are separately enabled by the [execution milestone](execution.md). Discovery reports whether the lifecycle service is configured, not a live per-profile health guarantee.
 
 ## Durability
 

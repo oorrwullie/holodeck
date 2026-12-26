@@ -91,6 +91,7 @@ const (
 	SandboxState_SANDBOX_STATE_RETIRING     SandboxState = 3
 	SandboxState_SANDBOX_STATE_RETIRED      SandboxState = 4
 	SandboxState_SANDBOX_STATE_QUARANTINED  SandboxState = 5
+	SandboxState_SANDBOX_STATE_EXECUTING    SandboxState = 6
 )
 
 // Enum value maps for SandboxState.
@@ -102,6 +103,7 @@ var (
 		3: "SANDBOX_STATE_RETIRING",
 		4: "SANDBOX_STATE_RETIRED",
 		5: "SANDBOX_STATE_QUARANTINED",
+		6: "SANDBOX_STATE_EXECUTING",
 	}
 	SandboxState_value = map[string]int32{
 		"SANDBOX_STATE_UNSPECIFIED":  0,
@@ -110,6 +112,7 @@ var (
 		"SANDBOX_STATE_RETIRING":     3,
 		"SANDBOX_STATE_RETIRED":      4,
 		"SANDBOX_STATE_QUARANTINED":  5,
+		"SANDBOX_STATE_EXECUTING":    6,
 	}
 )
 
@@ -934,14 +937,15 @@ const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"\rACTION_RETIRE\x10\x03\x12\x12\n" +
 	"\x0eACTION_EXECUTE\x10\x04\x12\x18\n" +
 	"\x14ACTION_GET_OPERATION\x10\x05\x12\x1b\n" +
-	"\x17ACTION_CANCEL_OPERATION\x10\x06*\xbc\x01\n" +
+	"\x17ACTION_CANCEL_OPERATION\x10\x06*\xd9\x01\n" +
 	"\fSandboxState\x12\x1d\n" +
 	"\x19SANDBOX_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSANDBOX_STATE_PROVISIONING\x10\x01\x12\x17\n" +
 	"\x13SANDBOX_STATE_READY\x10\x02\x12\x1a\n" +
 	"\x16SANDBOX_STATE_RETIRING\x10\x03\x12\x19\n" +
 	"\x15SANDBOX_STATE_RETIRED\x10\x04\x12\x1d\n" +
-	"\x19SANDBOX_STATE_QUARANTINED\x10\x05*\x84\x02\n" +
+	"\x19SANDBOX_STATE_QUARANTINED\x10\x05\x12\x1b\n" +
+	"\x17SANDBOX_STATE_EXECUTING\x10\x06*\x84\x02\n" +
 	"\x0eOperationState\x12\x1f\n" +
 	"\x1bOPERATION_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18OPERATION_STATE_ACCEPTED\x10\x01\x12\x1b\n" +

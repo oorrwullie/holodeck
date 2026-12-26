@@ -113,7 +113,11 @@ func run() error {
 	caPath := flag.String("client-ca", "", "trusted client CA PEM")
 	socket := flag.String("docker-socket", "", "dedicated rootless Docker Unix socket")
 	state := flag.String("state", "", "absolute supervisor ledger path in private directory")
+	enableExecution := flag.Bool("enable-execution", false, "enable one-shot sandbox execution after host acceptance")
 	flag.Parse()
+	if *enableExecution && *socket == "" {
+		return errors.New("execution requires lifecycle configuration")
+	}
 	if (*socket == "") != (*state == "") {
 		return errors.New("docker-socket and state must be configured together")
 	}
@@ -154,6 +158,10 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		if *enableExecution {
+			l.EnableExecution()
+		}
+		defer l.Close()
 		if err = l.Recover(startup); err != nil {
 			return fmt.Errorf("sandbox recovery failed: %w", err)
 		}
@@ -179,7 +187,7 @@ func run() error {
 			server.Stop()
 		}
 	}()
-	log.Printf("Holodeck listening on %s (lifecycle enabled: %t; execution not enabled)", listener.Addr(), l != nil)
+	log.Printf("Holodeck listening on %s (lifecycle enabled: %t; execution enabled: %t)", listener.Addr(), l != nil, *enableExecution)
 	return server.Serve(listener)
 }
 func main() {

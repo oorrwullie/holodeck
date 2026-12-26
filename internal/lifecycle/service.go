@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"sync"
 
 	"github.com/oorrwullie/holodeck/internal/policy"
 	"github.com/oorrwullie/holodeck/internal/runtime"
@@ -14,6 +15,8 @@ import (
 var (
 	ErrInvalid  = errors.New("invalid lifecycle request")
 	ErrConflict = errors.New("idempotency key or generation conflict")
+	ErrBusy     = errors.New("sandbox execution already accepted")
+	ErrDisabled = errors.New("execution disabled")
 	ErrCapacity = errors.New("sandbox capacity exhausted")
 )
 
@@ -30,10 +33,14 @@ func validID(id string) bool { return idPattern.MatchString(id) }
 func newID() string          { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 
 type Service struct {
-	gate     chan struct{}
-	ledger   *Ledger
-	policy   *policy.Policy
-	backends map[string]runtime.Backend
+	gate             chan struct{}
+	ledger           *Ledger
+	policy           *policy.Policy
+	backends         map[string]runtime.Backend
+	executionEnabled bool
+	closing          bool
+	workers          sync.WaitGroup
+	cancellations    map[string]context.CancelFunc
 }
 
 func New(l *Ledger, p *policy.Policy, backends map[string]runtime.Backend) (*Service, error) {
@@ -47,7 +54,7 @@ func New(l *Ledger, p *policy.Policy, backends map[string]runtime.Backend) (*Ser
 		}
 		copy[name] = b
 	}
-	return &Service{gate: make(chan struct{}, 1), ledger: l, policy: p, backends: copy}, nil
+	return &Service{gate: make(chan struct{}, 1), ledger: l, policy: p, backends: copy, cancellations: map[string]context.CancelFunc{}}, nil
 }
 func (s *Service) save(r Record, state State) (Record, error) {
 	r.State = state
@@ -89,7 +96,7 @@ func (s *Service) Provision(ctx context.Context, owner, capability, key string) 
 			if r.Intent.Identity.Capability != capability || r.Intent.Profile != p {
 				return Record{}, ErrConflict
 			}
-			if r.State == Retiring {
+			if r.State == Retiring || r.State == Executing {
 				return r, nil
 			}
 			return s.reconcile(ctx, r)
@@ -166,6 +173,9 @@ func (s *Service) Retire(ctx context.Context, owner, id string, generation uint6
 	if err != nil {
 		return Record{}, err
 	}
+	if r.State == Executing {
+		return Record{}, ErrBusy
+	}
 	if generation != r.Intent.Identity.Generation {
 		return Record{}, ErrConflict
 	}
@@ -195,7 +205,7 @@ func unsafeObservation(err error) bool {
 	return errors.Is(err, runtime.ErrOwnershipMismatch) || errors.Is(err, runtime.ErrProfileMismatch) || errors.Is(err, runtime.ErrIsolationUnverified)
 }
 func (s *Service) reconcile(ctx context.Context, r Record) (Record, error) {
-	if r.State == Retired || r.State == Quarantined {
+	if r.State == Retired || r.State == Quarantined || r.State == Executing {
 		return r, nil
 	}
 	b := s.backends[r.Intent.Profile.Runtime]
@@ -209,7 +219,7 @@ func (s *Service) reconcile(ctx context.Context, r Record) (Record, error) {
 	}
 	if r.State == Ready {
 		// A ready sandbox may remain usable under inspect-only grants.
-		if s.authorize(r.Intent.Identity.Owner, r, policy.Inspect) != nil && s.authorize(r.Intent.Identity.Owner, r, policy.Provision) != nil && s.authorize(r.Intent.Identity.Owner, r, policy.Retire) != nil {
+		if s.authorize(r.Intent.Identity.Owner, r, policy.Inspect) != nil && s.authorize(r.Intent.Identity.Owner, r, policy.Provision) != nil && s.authorize(r.Intent.Identity.Owner, r, policy.Retire) != nil && s.authorize(r.Intent.Identity.Owner, r, policy.Execute) != nil {
 			return s.save(r, Quarantined)
 		}
 	} else if s.authorize(r.Intent.Identity.Owner, r, action) != nil {
@@ -314,6 +324,12 @@ func (s *Service) Recover(ctx context.Context) error {
 	for _, r := range records {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if r.State == Executing {
+			if err := s.recoverExecution(ctx, r); err != nil {
+				return err
+			}
+			continue
 		}
 		if _, err := s.reconcile(ctx, r); err != nil {
 			return err

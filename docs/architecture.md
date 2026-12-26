@@ -16,8 +16,8 @@ Holodeck manages isolated resources; it does not supervise development methodolo
 - Public protobuf service, generated Go bindings, reproducible generator versions.
 - Server requires verified client certificates and an explicitly granted fingerprint.
 - Policy validation rejects bad references, ambiguous duplicates and unbounded limits; caller cannot customize profiles.
-- Discovery presents only granted actions and advertises execution not ready.
-- Runtime methods fail closed at the service boundary unless lifecycle is enabled; execution remains unimplemented.
+- Discovery presents only granted actions and advertises whether execution is explicitly enabled.
+- Runtime methods fail closed at the service boundary unless lifecycle is enabled; execution additionally requires explicit opt-in.
 - Tests cover policy, ownership, runtime observation checks and real TLS gRPC calls.
 
 ## Lifecycle acceptance
@@ -26,4 +26,4 @@ See [lifecycle](lifecycle.md). The runtime interface permits additional adapters
 
 ## Pending acceptance before execution
 
-Actual host isolation, resource enforcement, execution and cancellation, persistent development workspace design, consumer integration, and deployment acceptance remain gates. Mock protocol coverage does not establish real containment.
+See [execution](execution.md) for one-shot sandbox execution, tickets and verified cleanup. Actual host isolation, resource enforcement, execution and cancellation acceptance, persistent development workspace design, consumer integration, and deployment acceptance remain gates. Mock protocol coverage does not establish real containment.

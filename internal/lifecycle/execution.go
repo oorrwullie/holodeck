@@ -1,0 +1,295 @@
+package lifecycle
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/oorrwullie/holodeck/internal/policy"
+	"github.com/oorrwullie/holodeck/internal/runtime"
+)
+
+type OperationState string
+
+const (
+	Running   OperationState = "running"
+	Succeeded OperationState = "succeeded"
+	Failed    OperationState = "failed"
+	Cancelled OperationState = "cancelled"
+	TimedOut  OperationState = "timed_out"
+	Uncertain OperationState = "uncertain"
+)
+
+type Operation struct {
+	ID, SandboxID   string
+	Generation      uint64
+	State           OperationState
+	CancelRequested bool
+	ExitCode        *int32
+	Stdout, Stderr  []byte
+	Truncated       bool
+}
+
+// EnableExecution is startup-only. Explicit opt-in permits one invocation per
+// sandbox and implies supervisor-owned destructive cleanup after every outcome.
+func (s *Service) EnableExecution()       { s.executionEnabled = true }
+func (s *Service) ExecutionEnabled() bool { return s != nil && s.executionEnabled }
+func validArgv(argv []string) bool {
+	if len(argv) == 0 || len(argv) > 128 || argv[0] == "" {
+		return false
+	}
+	total := 0
+	for _, a := range argv {
+		total += len(a)
+		if len(a) > 8192 || total > 32768 || !utf8.ValidString(a) || strings.ContainsRune(a, 0) {
+			return false
+		}
+	}
+	return true
+}
+func (s *Service) Execute(ctx context.Context, owner, id string, generation uint64, key string, argv []string, stdin []byte) (Operation, error) {
+	if !s.executionEnabled {
+		return Operation{}, ErrDisabled
+	}
+	if !validID(id) || generation == 0 || !validKey(key) || !validArgv(argv) || len(stdin) != 0 {
+		return Operation{}, ErrInvalid
+	}
+	data, _ := json.Marshal(argv)
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+	if err := s.lock(ctx); err != nil {
+		return Operation{}, err
+	}
+	defer s.unlock()
+	if err := ctx.Err(); err != nil {
+		return Operation{}, err
+	}
+	if s.closing {
+		return Operation{}, runtime.ErrUnavailable
+	}
+	records, err := s.ledger.records()
+	if err != nil {
+		return Operation{}, err
+	}
+	r, err := s.find(owner, id, records, policy.Execute)
+	if err != nil {
+		return Operation{}, err
+	}
+	if generation != r.Intent.Identity.Generation {
+		return Operation{}, ErrConflict
+	}
+	for _, other := range records {
+		if other.Intent.Identity.Owner == owner && other.ExecutionKey == key {
+			if other.Intent.Identity.SandboxID != id || other.ExecutionHash != hash {
+				return Operation{}, ErrConflict
+			}
+			return s.ledger.operation(other.ExecutionID)
+		}
+	}
+	if r.State != Ready || r.ExecutionID != "" {
+		return Operation{}, ErrBusy
+	}
+	b := s.backends[r.Intent.Profile.Runtime]
+	executor, ok := b.(runtime.Executor)
+	if !ok {
+		return Operation{}, ErrDisabled
+	}
+	obs, err := b.Inspect(ctx, r.Intent, r.BackendID)
+	if unsafeObservation(err) || errors.Is(err, runtime.ErrNotFound) || (err == nil && (runtime.Verify(r.Intent, obs) != nil || obs.BackendID != r.BackendID || !obs.Ready)) {
+		if _, e := s.save(r, Quarantined); e != nil {
+			return Operation{}, e
+		}
+		return Operation{}, ErrBusy
+	}
+	if err != nil {
+		return Operation{}, err
+	}
+	o := Operation{ID: newID(), SandboxID: id, Generation: generation, State: Running}
+	r.State = Executing
+	r.ExecutionID = o.ID
+	r.ExecutionKey = key
+	r.ExecutionHash = hash
+	if err = s.ledger.putExecution(r, o); err != nil {
+		return Operation{}, err
+	}
+	// The RPC lifetime is not the execution lifetime. Persist before starting.
+	runCtx, cancel := context.WithTimeout(context.Background(), time.Duration(r.Intent.Profile.MaxExecutionSeconds)*time.Second)
+	s.cancellations[o.ID] = cancel
+	s.workers.Add(1)
+	go s.runExecution(runCtx, cancel, r, o, obs, executor, append([]string(nil), argv...))
+	return o, nil
+}
+func (s *Service) runExecution(ctx context.Context, cancel context.CancelFunc, r Record, o Operation, obs runtime.Observation, e runtime.Executor, argv []string) {
+	defer s.workers.Done()
+	defer cancel()
+	result, err := e.Execute(ctx, r.Intent, obs, argv)
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		o.State = TimedOut
+	case errors.Is(ctx.Err(), context.Canceled):
+		o.State = Cancelled
+	case err != nil:
+		o.State = Uncertain
+	default:
+		o.State = Succeeded
+		if result.ExitCode != 0 {
+			o.State = Failed
+		}
+		o.ExitCode = &result.ExitCode
+	}
+	// Enforce the aggregate storage bound independently of the adapter.
+	limit := int(r.Intent.Profile.MaxOutputBytes)
+	n := min(limit, len(result.Stdout))
+	o.Stdout = append([]byte(nil), result.Stdout[:n]...)
+	m := min(limit-n, len(result.Stderr))
+	o.Stderr = append([]byte(nil), result.Stderr[:m]...)
+	o.Truncated = result.Truncated || n < len(result.Stdout) || m < len(result.Stderr)
+	// Cleanup is independent of the cancelled execution context. No caller can
+	// claim cancellation/success until exact owned sandbox absence is established.
+	cleanup, c := context.WithTimeout(context.Background(), 45*time.Second)
+	defer c()
+	absent := s.cleanupExecution(cleanup, r)
+	// While running, other lifecycle operations may read but cannot mutate this record.
+	if err := s.lock(context.Background()); err != nil {
+		return
+	}
+	defer s.unlock()
+	delete(s.cancellations, o.ID)
+	latest, err := s.ledger.operation(o.ID)
+	if err != nil {
+		log.Printf("Holodeck: could not load execution ticket %s for finalization", o.ID)
+		return
+	}
+	if absent {
+		r.State = Retired
+		if latest.CancelRequested {
+			o.State = Cancelled
+			o.ExitCode = nil
+		}
+	} else {
+		r.State = Quarantined
+		o.State = Uncertain
+		o.ExitCode = nil
+	}
+	o.CancelRequested = latest.CancelRequested
+	// If the commit fails, the durable running ticket remains fenced; startup
+	// recovery cleans it without replay. No successful outcome is fabricated.
+	if err := s.ledger.putExecution(r, o); err != nil {
+		log.Printf("Holodeck: could not finalize execution ticket %s; restart reconciliation required", o.ID)
+	}
+}
+func (s *Service) cleanupExecution(ctx context.Context, r Record) bool {
+	b := s.backends[r.Intent.Profile.Runtime]
+	if b == nil || r.BackendID == "" {
+		return false
+	}
+	obs, err := b.Inspect(ctx, r.Intent, r.BackendID)
+	if errors.Is(err, runtime.ErrNotFound) {
+		return true
+	}
+	if err != nil || runtime.Verify(r.Intent, obs) != nil || obs.BackendID != r.BackendID {
+		return false
+	}
+	// Force removal of exactly this owned container also kills descendants.
+	err = b.Retire(ctx, r.Intent, obs)
+	if unsafeObservation(err) {
+		return false
+	}
+	_, err = b.Inspect(ctx, r.Intent, r.BackendID)
+	return errors.Is(err, runtime.ErrNotFound)
+}
+func (s *Service) recoverExecution(ctx context.Context, r Record) error {
+	o, err := s.ledger.operation(r.ExecutionID)
+	if err != nil {
+		return err
+	}
+	if o.SandboxID != r.Intent.Identity.SandboxID || o.Generation != r.Intent.Identity.Generation || o.State != Running {
+		return ErrInvalid
+	}
+	// Never replay a command, even if the supervisor crashed before starting it.
+	o.State = Uncertain
+	o.ExitCode = nil
+	if s.cleanupExecution(ctx, r) {
+		r.State = Retired
+	} else {
+		r.State = Quarantined
+	}
+	return s.ledger.putExecution(r, o)
+}
+func (s *Service) findOperation(owner, id string, action policy.Action) (Record, Operation, error) {
+	o, err := s.ledger.operation(id)
+	if err != nil {
+		return Record{}, Operation{}, err
+	}
+	records, err := s.ledger.records()
+	if err != nil {
+		return Record{}, Operation{}, err
+	}
+	r, err := s.find(owner, o.SandboxID, records, action)
+	if err != nil {
+		return Record{}, Operation{}, err
+	}
+	if r.ExecutionID != o.ID || r.Intent.Identity.Generation != o.Generation {
+		return Record{}, Operation{}, ErrInvalid
+	}
+	return r, o, nil
+}
+func (s *Service) GetOperation(ctx context.Context, owner, id string) (Operation, error) {
+	if !s.executionEnabled {
+		return Operation{}, ErrDisabled
+	}
+	if !validID(id) {
+		return Operation{}, ErrInvalid
+	}
+	if err := s.lock(ctx); err != nil {
+		return Operation{}, err
+	}
+	defer s.unlock()
+	_, o, err := s.findOperation(owner, id, policy.GetOperation)
+	return o, err
+}
+func (s *Service) CancelOperation(ctx context.Context, owner, id string) (Operation, error) {
+	if !s.executionEnabled {
+		return Operation{}, ErrDisabled
+	}
+	if !validID(id) {
+		return Operation{}, ErrInvalid
+	}
+	if err := s.lock(ctx); err != nil {
+		return Operation{}, err
+	}
+	defer s.unlock()
+	r, o, err := s.findOperation(owner, id, policy.CancelOperation)
+	if err != nil {
+		return Operation{}, err
+	}
+	if o.State != Running {
+		return o, nil
+	}
+	o.CancelRequested = true
+	if err = s.ledger.putExecution(r, o); err != nil {
+		return Operation{}, err
+	}
+	if cancel := s.cancellations[id]; cancel != nil {
+		cancel()
+	}
+	return o, nil
+}
+
+// Close fences new execution requests, cancels outstanding workers and waits
+// for their bounded cleanup before the caller closes the ledger/backend.
+func (s *Service) Close() {
+	_ = s.lock(context.Background())
+	s.closing = true
+	for _, cancel := range s.cancellations {
+		cancel()
+	}
+	s.unlock()
+	s.workers.Wait()
+}

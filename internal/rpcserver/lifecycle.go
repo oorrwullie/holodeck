@@ -31,6 +31,10 @@ func lifecycleResponse(r lifecycle.Record, err error) (*v1.Sandbox, error) {
 			return nil, status.Error(codes.InvalidArgument, "invalid lifecycle request")
 		case errors.Is(err, lifecycle.ErrConflict):
 			return nil, status.Error(codes.AlreadyExists, "idempotency key or generation conflict")
+		case errors.Is(err, lifecycle.ErrBusy):
+			return nil, status.Error(codes.FailedPrecondition, "sandbox is not available for another operation")
+		case errors.Is(err, lifecycle.ErrDisabled):
+			return nil, status.Error(codes.Unimplemented, "execution disabled")
 		case errors.Is(err, lifecycle.ErrCapacity):
 			return nil, status.Error(codes.ResourceExhausted, "sandbox capacity exhausted")
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -51,6 +55,8 @@ func lifecycleResponse(r lifecycle.Record, err error) (*v1.Sandbox, error) {
 		state = v1.SandboxState_SANDBOX_STATE_RETIRING
 	case lifecycle.Retired:
 		state = v1.SandboxState_SANDBOX_STATE_RETIRED
+	case lifecycle.Executing:
+		state = v1.SandboxState_SANDBOX_STATE_EXECUTING
 	case lifecycle.Quarantined:
 		state = v1.SandboxState_SANDBOX_STATE_QUARANTINED
 	}

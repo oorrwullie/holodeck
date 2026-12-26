@@ -41,12 +41,20 @@ func (b *runtimeStub) Retire(_ context.Context, _ runtime.Intent, _ runtime.Obse
 	b.o = runtime.Observation{}
 	return nil
 }
+func (b *runtimeStub) Execute(_ context.Context, _ runtime.Intent, _ runtime.Observation, _ []string) (runtime.ExecutionResult, error) {
+	return runtime.ExecutionResult{Stdout: []byte("ok")}, nil
+}
 func TestLifecycleAuthenticatedRPC(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disabled", true: "enabled"}[enabled], func(t *testing.T) { testLifecycleRPC(t, enabled) })
+	}
+}
+func testLifecycleRPC(t *testing.T, enabled bool) {
 	ca := newAuthority(t)
 	serverCert := issue(t, ca, 2, true)
 	owner := issue(t, ca, 3, false)
 	other := issue(t, ca, 4, false)
-	grant := []policy.Grant{{Capability: "go-test", Actions: []policy.Action{policy.Provision, policy.Inspect, policy.Retire, policy.Execute}}}
+	grant := []policy.Grant{{Capability: "go-test", Actions: []policy.Action{policy.Provision, policy.Inspect, policy.Retire, policy.Execute, policy.GetOperation, policy.CancelOperation}}}
 	p, err := policy.New(policy.Config{Profiles: []policy.Profile{{ID: "test-v1", Runtime: "docker", ImageDigest: "sha256:" + strings.Repeat("a", 64), CPUMillicores: 1000, MemoryBytes: 1 << 30, DiskBytes: 1 << 30, PIDs: 64, MaxExecutionSeconds: 60, MaxOutputBytes: 1024}}, Capabilities: []policy.Capability{{Name: "go-test", ProfileID: "test-v1"}}, Principals: []policy.Principal{{ID: "agent-one", CertificateSHA256: []string{fingerprint(owner)}, Grants: grant}, {ID: "agent-two", CertificateSHA256: []string{fingerprint(other)}, Grants: grant}}})
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +72,10 @@ func TestLifecycleAuthenticatedRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if enabled {
+		life.EnableExecution()
+	}
+	defer life.Close()
 	server, err := NewWithLifecycle(p, serverCert, ca.pool, life)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +98,7 @@ func TestLifecycleAuthenticatedRPC(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	discovery, e := a.GetCapabilities(ctx, &v1.GetCapabilitiesRequest{})
-	if e != nil || !discovery.LifecycleReady || discovery.ExecutionReady {
+	if e != nil || !discovery.LifecycleReady || discovery.ExecutionReady != enabled {
 		t.Fatalf("%v %v", discovery, e)
 	}
 	req := &v1.ProvisionRequest{Capability: "go-test", IdempotencyKey: "one"}
@@ -106,6 +118,37 @@ func TestLifecycleAuthenticatedRPC(t *testing.T) {
 	}
 	if _, e = b.Retire(spoof, retire); status.Code(e) != codes.PermissionDenied {
 		t.Fatal(e)
+	}
+	if enabled {
+		o, e := a.Execute(ctx, &v1.ExecuteRequest{SandboxId: r.Id, Generation: r.Generation, IdempotencyKey: "run", Argv: []string{"true"}})
+		if e != nil || o.Id == "" {
+			t.Fatalf("%v %v", o, e)
+		}
+		if _, e = b.GetOperation(spoof, &v1.GetOperationRequest{OperationId: o.Id}); status.Code(e) != codes.PermissionDenied {
+			t.Fatal(e)
+		}
+		if _, e = b.CancelOperation(spoof, &v1.CancelOperationRequest{OperationId: o.Id}); status.Code(e) != codes.PermissionDenied {
+			t.Fatal(e)
+		}
+		for o.State == v1.OperationState_OPERATION_STATE_RUNNING {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(5 * time.Millisecond):
+			}
+			o, e = a.GetOperation(ctx, &v1.GetOperationRequest{OperationId: o.Id})
+			if e != nil {
+				t.Fatal(e)
+			}
+		}
+		if o.State != v1.OperationState_OPERATION_STATE_SUCCEEDED || o.ExitCode == nil || o.GetExitCode() != 0 || string(o.Stdout) != "ok" {
+			t.Fatalf("%v", o)
+		}
+		r, e = a.Inspect(ctx, inspect)
+		if e != nil || r.State != v1.SandboxState_SANDBOX_STATE_RETIRED {
+			t.Fatalf("%v %v", r, e)
+		}
+		return
 	}
 	if _, e = a.Execute(ctx, &v1.ExecuteRequest{SandboxId: r.Id, Generation: r.Generation, Argv: []string{"true"}}); status.Code(e) != codes.Unimplemented {
 		t.Fatal(e)
