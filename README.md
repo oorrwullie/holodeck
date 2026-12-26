@@ -37,3 +37,5 @@ The example policy uses placeholder image and client certificate digests. It is 
 Workspaces support [bounded file transfer and exact checkpoint export](docs/workspace-transfer.md) via the image-local helper.
 
 Go workspaces and disposable validation use [sealed offline dependency artifacts](docs/dependencies.md) prepared from a reviewed local proxy.
+
+Agents can use the [MCP bridge](docs/mcp.md) over stdio or explicitly configured private mTLS HTTP.
