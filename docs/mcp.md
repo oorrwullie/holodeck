@@ -60,7 +60,10 @@ using server-side signed HTTPS instead of client certificates, see the
    `holodeck_validate_checkpoint` with independently expected commit,
    tree, toolchain and sealed dependency digest. Poll and use
    `holodeck_verify_checkpoint` with the returned expected bundle digest
-   and original ticket. This is correlated validation evidence, not
+   and original ticket. For an explicitly granted PostgreSQL validator,
+   set `profile=go-postgres17-offline-v1` for both calls and retain the
+   expected profile independently. Omission selects ordinary Go only.
+   This is correlated validation evidence, not
    signed attestation or GitHub publication.
 6. Explicitly `holodeck_retire` when done. `holodeck_cancel` may destroy
    the workspace. Do not equate a client disconnect with cancellation.

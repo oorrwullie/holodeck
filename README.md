@@ -42,7 +42,7 @@ Agents can use the [MCP bridge](docs/mcp.md) over stdio or explicitly configured
 [owner-private ChatGPT Site adapter](docs/chatgpt-site.md) supports signed HTTPS
 tool calls; it is not published or enabled by default.
 
-For database-backed development use the separate [PostgreSQL workspace profile](docs/postgres-workspaces.md).
+For database-backed development use the separate [PostgreSQL workspace profile](docs/postgres-workspaces.md) and opt-in [independent PostgreSQL checkpoint validator](docs/checkpoint-validation.md#explicit-independent-postgresql-profile).
 
 See [operational hardening](docs/operations.md) for aggregate host budgets, inventory checks, leases and offline maintenance.
 

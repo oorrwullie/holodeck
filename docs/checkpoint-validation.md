@@ -101,3 +101,44 @@ exit 2 indicates incomplete, invalid or uncertain evidence. This verifies
 correlation/consistency of authenticated Holodeck results, not signatures on
 local JSON files or truthfulness of malicious repository-controlled tests.
 Transport results must come from the trusted authenticated server. Toolchain and dependency digest expectations come from the reviewed image/artifact record, never from the result itself.
+
+
+## Explicit independent PostgreSQL profile
+
+The ordinary `go-offline-v2` report v3 and its four ordered checks remain
+unchanged. For a project that requires a disposable real database, the
+operator may grant the separate fixed executable
+`/holodeck-go-postgres-validate` in the reviewed Go/PostgreSQL validation
+image. The `go-postgres17-offline-v1` report v4 requires the same four checks
+followed by `postgres-race`: `go test -race -count=1 -p 1 ./...` with
+`CGO_ENABLED=1`, fixed offline dependencies and a fresh source/cache.
+Only this check receives the socket-only fixture DSN through
+`HOLODECK_TEST_DATABASE_URL`, its compatibility alias
+`SMIDDY_TEST_DATABASE_URL`, and the marker `HOLODECK_POSTGRES_VALIDATION=1`.
+No caller database URL, credentials, arbitrary test filters or flags are
+accepted. The fixture is started and checked for pinned PostgreSQL 17.12
+identity, checked again after execution, and stopped before full evidence
+is emitted. Failed or uncertain fixture setup, health or shutdown means
+incomplete evidence, never a passing checkpoint.
+
+Consumers select the profile independently with
+`checkpoint.PrepareForProfile` or `checkpoint.InspectBundleForProfile`;
+persist the expected profile with the source and ticket. MCP validate and
+verify tools accept an optional `profile` field, defaulting to ordinary Go.
+The verifier requires exact expected report version and profile, pinned
+`postgres_version=170012`, and all five ordered check results. A normal
+ordinary report cannot satisfy PostgreSQL evidence, and vice versa.
+
+```sh
+holodeck-checkpoint -profile go-postgres17-offline-v1 checkpoint.gz EXPECTED_COMMIT EXPECTED_TREE \
+  'go version go1.27.5 linux/arm64' EXPECTED_DEPENDENCY_SHA256 ticket.json terminal.json
+```
+
+The database shares the workload UID inside the disposable container; this is
+not a separate trust boundary or proof that arbitrary project tests exercised
+all database paths. Projects must contain meaningful database tests and avoid
+silently skipping them when the fixture is available. The separate runtime
+role/permission gate, production persistence, actual Docker/ARM64 execution
+and physical host resource acceptance remain separate. See
+[project development](project-development.md#5-synthetic-independent-postgresql-acceptance)
+for the synthetic real-SQL host gate.

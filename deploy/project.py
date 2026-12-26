@@ -17,6 +17,8 @@ HERE = Path(__file__).resolve().parent
 MAX_CHECKPOINT = 512 << 10
 WORKSPACE = "go-project-workspace"
 VALIDATOR = "go-project-validation"
+POSTGRES_VALIDATOR = "go-project-postgres-validation"
+POSTGRES_PROFILE = "go-postgres17-offline-v1"
 
 
 def digest(data):
@@ -86,13 +88,24 @@ def prepare(a):
 def policy(a):
     if not hexid(a.client_fingerprint,64) or a.client_fingerprint=="0"*64:
         raise ValueError("dedicated certificate fingerprint required")
-    for id in (a.workspace_image,a.validator_image):
+    images = [a.workspace_image,a.validator_image]
+    pg_image = getattr(a,"postgres_validator_image",None)
+    if pg_image is not None:
+        images.append(pg_image)
+    for id in images:
         if not re.fullmatch(r"sha256:[0-9a-f]{64}",id) or id=="sha256:"+"0"*64:
             raise ValueError("exact reviewed local image ID required")
-    if a.workspace_image==a.validator_image:
+    if len(set(images))!=len(images):
         raise ValueError("separate workspace and validator images required")
     obj=json.loads((HERE/"policy.go-project.example.json").read_text())
-    for p, image in zip(obj["profiles"], (a.workspace_image,a.validator_image)):
+    if pg_image is not None:
+        obj["profiles"].append({**obj["profiles"][1],
+                                "id":"go-postgres17-offline-project-v1",
+                                "max_execution_seconds":1800,
+                                "fixed_command":"/holodeck-go-postgres-validate"})
+        obj["capabilities"].append({"name":POSTGRES_VALIDATOR,"profile_id":"go-postgres17-offline-project-v1"})
+        obj["principals"][0]["grants"].append({**obj["principals"][0]["grants"][1],"capability":POSTGRES_VALIDATOR})
+    for p, image in zip(obj["profiles"], images):
         p["image_digest"]=image
     obj["principals"][0]["certificate_sha256"]=[a.client_fingerprint]
     fd=os.open(a.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -122,12 +135,12 @@ class Workflow:
         self.a=a
         self.root=root
         self.base=[str(a.client),"-address",a.address,"-server-name",a.server_name,
-                   "-ca",a.ca,"-cert",a.cert,"-key",a.key,"-timeout","1320s"]
+                   "-ca",a.ca,"-cert",a.cert,"-key",a.key,"-timeout","1920s"]
         self.sid=None
 
     def call(self,*args,data=None,stdin=False):
         result=subprocess.run(self.base+(["-stdin"] if stdin else [])+list(args),
-                              input=data,capture_output=True,timeout=1330)
+                              input=data,capture_output=True,timeout=1930)
         if result.returncode or len(result.stdout)>8<<20:
             raise RuntimeError("operation unavailable; preserve session and original job IDs")
         return result.stdout
@@ -171,20 +184,25 @@ class Workflow:
 
     def accept(self,obj,cp):
         self.step("warm-test","/bin/sh","-c","cd /workspace/project && go test -count=1 ./...")
-        if self.a.suite=="smiddy-postgres":
+        if self.a.suite in ("postgres","smiddy-postgres"):
             self.step("postgres-start","/holodeck-postgres","start")
             self.step("postgres-status","/holodeck-postgres","status")
+            # All packages run in the independent validator as well.
             self.step("database-test","/bin/sh","-c",
-                      'cd /workspace/project && dsn="$(/holodeck-postgres dsn)" && test -n "$dsn" && export SMIDDY_TEST_DATABASE_URL="$dsn" && CGO_ENABLED=1 go test -race -count=1 -p 1 ./internal/postgres ./internal/grpcserver ./internal/mcpbridge')
+                      'cd /workspace/project && dsn="$(/holodeck-postgres dsn)" && test -n "$dsn" && export HOLODECK_TEST_DATABASE_URL="$dsn" SMIDDY_TEST_DATABASE_URL="$dsn" HOLODECK_POSTGRES_VALIDATION=1 && CGO_ENABLED=1 go test -race -count=1 -p 1 ./...')
         exported=self.call("export-checkpoint",self.sid,"1",self.a.session+"-export","project",obj["commit"],obj["tree"],"export.gz")
         if exported!=cp:
             raise RuntimeError("checkpoint round trip differs from reviewed bytes")
         retired=json.loads(self.call("retire",self.sid,"1",self.a.session+"-retire"))
         if retired.get("id")!=self.sid or str(retired.get("generation"))!="1" or retired.get("state")!="SANDBOX_STATE_RETIRED":
             raise RuntimeError("workspace retirement unconfirmed")
-        raw=self.call("submit",self.a.session+"-validate",VALIDATOR,"/holodeck-go-validate",data=cp,stdin=True)
+        postgres = self.a.suite in ("postgres","smiddy-postgres")
+        capability = POSTGRES_VALIDATOR if postgres else VALIDATOR
+        command = "/holodeck-go-postgres-validate" if postgres else "/holodeck-go-validate"
+        raw=self.call("submit",self.a.session+"-validate",capability,command,data=cp,stdin=True)
         result=self.done(raw,"validation",allow_failure=True)
-        proof=subprocess.run([str(self.a.verifier),str(self.a.project/"checkpoint.gz"),obj["commit"],obj["tree"],
+        profile_args = ["-profile",POSTGRES_PROFILE] if postgres else []
+        proof=subprocess.run([str(self.a.verifier),*profile_args,str(self.a.project/"checkpoint.gz"),obj["commit"],obj["tree"],
                               obj["toolchain"],obj["dependency_sha256"],str(self.root/"validation-accepted.json"),
                               str(self.root/"validation-terminal.json")],capture_output=True,timeout=120)
         if proof.returncode:
@@ -224,6 +242,7 @@ def main():
     pol=sub.add_parser("policy")
     for name in ("workspace-image","validator-image","client-fingerprint","output"):
         pol.add_argument("--"+name,required=True)
+    pol.add_argument("--postgres-validator-image")
     for action in ("open","accept"):
         q=sub.add_parser(action)
         for name in ("client","dependencies","project","report"):
@@ -235,7 +254,7 @@ def main():
         q.add_argument("--authorized-host",action="store_true")
         if action=="accept":
             q.add_argument("--verifier",type=lambda v:Path(v).absolute(),required=True)
-            q.add_argument("--suite",choices=("go","smiddy-postgres"),default="go")
+            q.add_argument("--suite",choices=("go","postgres","smiddy-postgres"),default="go")
     a=p.parse_args()
     if a.action=="prepare": prepare(a)
     elif a.action=="policy": policy(a)

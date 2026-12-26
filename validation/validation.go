@@ -18,11 +18,34 @@ import (
 	"time"
 
 	"github.com/oorrwullie/holodeck/dependency"
+	"github.com/oorrwullie/holodeck/internal/postgresfixture"
 	"github.com/oorrwullie/holodeck/snapshot"
 )
 
 const Profile = "go-offline-v2"
 const ReportVersion = 3
+const PostgresProfile = "go-postgres17-offline-v1"
+const PostgresReportVersion = 4
+
+// Spec identifies a reviewed recipe, never caller-supplied commands or settings.
+type Spec struct {
+	Name, Command, PostgresVersion string
+	Version                        int
+	Checks                         []string
+}
+
+func ProfileSpec(profile string) (Spec, bool) {
+	names := []string{"format", "vet", "test", "build-arm64"}
+	switch profile {
+	case "", Profile:
+		return Spec{Name: Profile, Command: "/holodeck-go-validate", Version: ReportVersion, Checks: names}, true
+	case PostgresProfile:
+		return Spec{Name: PostgresProfile, Command: "/holodeck-go-postgres-validate", Version: PostgresReportVersion, PostgresVersion: postgresfixture.Version, Checks: append(names, "postgres-race")}, true
+	default:
+		return Spec{}, false
+	}
+}
+
 const ToolchainPath = "/usr/local/go/bin"
 const DiagnosticLimit = 2048
 
@@ -44,14 +67,16 @@ type Report struct {
 	BundleSHA256     string  `json:"bundle_sha256"`
 	Toolchain        string  `json:"toolchain"`
 	DependencySHA256 string  `json:"dependency_sha256"`
+	PostgresVersion  string  `json:"postgres_version,omitempty"`
 	Checks           []Check `json:"checks"`
 }
 
 func (r Report) Passed() bool {
-	if len(r.Checks) != 4 {
+	spec, ok := ProfileSpec(r.Profile)
+	if !ok || r.Profile != spec.Name || r.Version != spec.Version || r.PostgresVersion != spec.PostgresVersion || len(r.Checks) != len(spec.Checks) {
 		return false
 	}
-	for i, name := range []string{"format", "vet", "test", "build-arm64"} {
+	for i, name := range spec.Checks {
 		c := r.Checks[i]
 		if c.Name != name || c.Status != "passed" || c.ExitCode == nil || *c.ExitCode != 0 {
 			return false
@@ -125,6 +150,44 @@ func Run(ctx context.Context, in io.Reader, workspace string) (Report, error) {
 	return validate(ctx, in, workspace, dependency.ImageRoot, runCommand)
 }
 func validate(ctx context.Context, in io.Reader, workspace, artifact string, run runner) (Report, error) {
+	return validateProfile(ctx, in, workspace, artifact, run, Profile, nil)
+}
+
+// RunPostgres uses a separate reviewed image and a disposable socket-only
+// PostgreSQL fixture. The fixture is never a production database.
+func RunPostgres(ctx context.Context, in io.Reader, workspace string) (Report, error) {
+	if workspace != postgresfixture.Workspace {
+		return Report{}, errors.New("postgres validator requires fixed workspace")
+	}
+	return validateProfile(ctx, in, workspace, dependency.ImageRoot, runCommand, PostgresProfile,
+		func(ctx context.Context, action string) error {
+			return postgresfixture.Run(ctx, []string{action}, io.Discard)
+		})
+}
+
+type fixtureControl func(context.Context, string) error
+
+func postgresEnv(env []string) []string {
+	for i, entry := range env {
+		if entry == "CGO_ENABLED=0" {
+			env[i] = "CGO_ENABLED=1"
+		}
+		if strings.HasPrefix(entry, "PATH=") {
+			env[i] = "PATH=" + ToolchainPath + ":" + postgresfixture.BinaryDir + ":/usr/bin:/bin"
+		}
+	}
+	return append(env, "HOLODECK_TEST_DATABASE_URL="+postgresfixture.DSN,
+		"SMIDDY_TEST_DATABASE_URL="+postgresfixture.DSN,
+		"HOLODECK_POSTGRES_VALIDATION=1", "PGHOST="+postgresfixture.Socket,
+		"PGPORT=5432", "PGUSER="+postgresfixture.Role, "PGDATABASE="+postgresfixture.Database,
+		"PGSSLMODE=disable", "PGCONNECT_TIMEOUT=5")
+}
+
+func validateProfile(ctx context.Context, in io.Reader, workspace, artifact string, run runner, profile string, fixture fixtureControl) (Report, error) {
+	spec, ok := ProfileSpec(profile)
+	if !ok || (spec.PostgresVersion != "" && fixture == nil) {
+		return Report{}, errors.New("unknown or unavailable validation profile")
+	}
 	b, digest, err := snapshot.Decode(in)
 	if err != nil {
 		return Report{}, err
@@ -134,7 +197,7 @@ func validate(ctx context.Context, in io.Reader, workspace, artifact string, run
 		return Report{}, fmt.Errorf("dependency artifact: %w", err)
 	}
 	proxyURL := (&url.URL{Scheme: "file", Path: filepath.Join(artifact, "proxy")}).String()
-	report := Report{Version: ReportVersion, Profile: Profile, Commit: b.Commit, Tree: b.Tree, BundleSHA256: digest, DependencySHA256: dependencyDigest}
+	report := Report{Version: spec.Version, Profile: spec.Name, Commit: b.Commit, Tree: b.Tree, BundleSHA256: digest, DependencySHA256: dependencyDigest}
 	// Probe the pinned toolchain outside the source directory.
 	version := run(ctx, invocation{path: ToolchainPath + "/go", args: []string{"version"}, env: fixedEnv(workspace, proxyURL, false), dir: workspace})
 	if version.err != nil || version.truncated || len(version.diagnostic) > 256 || !strings.HasPrefix(string(version.diagnostic), "go version ") {
@@ -144,15 +207,19 @@ func validate(ctx context.Context, in io.Reader, workspace, artifact string, run
 	if release := dependency.ToolchainRelease(report.Toolchain); release == "" || release != dependency.ToolchainRelease(manifest.Toolchain) {
 		return report, errors.New("dependency artifact Go release mismatch")
 	}
-	cases := []struct {
+	type checkCase struct {
 		name, exe string
 		args      []string
 		arm       bool
-	}{
+	}
+	cases := []checkCase{
 		{"format", "gofmt", nil, false},
 		{"vet", "go", []string{"vet", "./..."}, false},
 		{"test", "go", []string{"test", "-count=1", "./..."}, false},
 		{"build-arm64", "go", []string{"build", "./..."}, true},
+	}
+	if spec.PostgresVersion != "" {
+		cases = append(cases, checkCase{"postgres-race", "go", []string{"test", "-race", "-count=1", "-p", "1", "./..."}, false})
 	}
 	for _, c := range cases {
 		if err := ctx.Err(); err != nil {
@@ -187,15 +254,44 @@ func validate(ctx context.Context, in io.Reader, workspace, artifact string, run
 					return Check{}, errors.New("snapshot contains no Go files")
 				}
 			}
+			env := fixedEnv(checkRoot, proxyURL, c.arm)
+			if c.name == "postgres-race" {
+				// Reject preexisting fixture state instead of reusing a cluster possibly
+				// created by earlier source checks.
+				if _, e := os.Lstat(filepath.Join(workspace, ".holodeck-postgres")); !errors.Is(e, os.ErrNotExist) {
+					return Check{}, errors.New("unexpected existing postgres fixture state")
+				}
+				if e := fixture(ctx, "start"); e != nil {
+					return Check{}, fmt.Errorf("postgres start: %w", e)
+				}
+				env = postgresEnv(env)
+				if e := fixture(ctx, "status"); e != nil {
+					// Attempt bounded cleanup; evidence remains incomplete regardless.
+					cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+					defer cancel()
+					return Check{}, errors.Join(e, fixture(cleanup, "stop"))
+				}
+			}
 			start := time.Now()
-			r := run(ctx, invocation{path: ToolchainPath + "/" + c.exe, args: args, env: fixedEnv(checkRoot, proxyURL, c.arm), dir: root})
+			r := run(ctx, invocation{path: ToolchainPath + "/" + c.exe, args: args, env: env, dir: root})
+			duration := time.Since(start).Milliseconds()
+			if c.name == "postgres-race" {
+				health := fixture(ctx, "status")
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+				stop := fixture(cleanup, "stop")
+				cancel()
+				if e := errors.Join(ctx.Err(), health, stop); e != nil {
+					return Check{}, fmt.Errorf("postgres fixture outcome: %w", e)
+				}
+				report.PostgresVersion = spec.PostgresVersion
+			}
 			status := "failed"
 			if r.code == nil {
 				status = "unavailable"
 			} else if *r.code == 0 && (c.name != "format" || r.count == 0) {
 				status = "passed"
 			}
-			return Check{Name: c.name, Status: status, ExitCode: r.code, DurationMillis: time.Since(start).Milliseconds(), Diagnostic: r.diagnostic, DiagnosticSHA256: r.digest, DiagnosticBytes: r.count, Truncated: r.truncated}, nil
+			return Check{Name: c.name, Status: status, ExitCode: r.code, DurationMillis: duration, Diagnostic: r.diagnostic, DiagnosticSHA256: r.digest, DiagnosticBytes: r.count, Truncated: r.truncated}, nil
 		}()
 		if err != nil {
 			return report, fmt.Errorf("%s setup: %w", c.name, err)

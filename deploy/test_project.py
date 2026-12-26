@@ -45,6 +45,21 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             project.policy(a)
 
+    def test_opt_in_postgres_policy_requires_distinct_image(self):
+        a=SimpleNamespace(workspace_image="sha256:"+"1"*64,validator_image="sha256:"+"2"*64,
+                          postgres_validator_image="sha256:"+"3"*64,
+                          client_fingerprint="a"*64,output=self.root/"pg-policy.json")
+        project.policy(a)
+        cfg=json.loads(a.output.read_text())
+        self.assertEqual(len(cfg["profiles"]),3)
+        self.assertEqual(cfg["profiles"][2]["fixed_command"],"/holodeck-go-postgres-validate")
+        self.assertEqual(cfg["profiles"][2]["image_digest"],a.postgres_validator_image)
+        self.assertEqual(cfg["capabilities"][2]["name"],project.POSTGRES_VALIDATOR)
+        self.assertEqual(cfg["principals"][0]["grants"][2]["capability"],project.POSTGRES_VALIDATOR)
+        a.postgres_validator_image=a.workspace_image
+        with self.assertRaises(ValueError):
+            project.policy(a)
+
     def test_open_preserves_stable_ids_and_checks_restore(self):
         report=self.root/"report"
         report.mkdir()
@@ -82,11 +97,13 @@ class ProjectTests(unittest.TestCase):
         responses=[self.cp,json.dumps(retired).encode(),b"accepted",json.dumps(finished).encode()]
         with patch.object(w,"step") as step, patch.object(w,"call",side_effect=responses) as call, \
              patch.object(w,"done",return_value=validated), \
-             patch("project.subprocess.run",return_value=SimpleNamespace(returncode=0,stdout=b"verified")):
+             patch("project.subprocess.run",return_value=SimpleNamespace(returncode=0,stdout=b"verified")) as verify:
             w.accept(self.obj,self.cp)
             self.assertEqual([c.args[0] for c in step.call_args_list],["warm-test","postgres-start","postgres-status","database-test"])
             self.assertIn("SMIDDY_TEST_DATABASE_URL",step.call_args_list[-1].args[-1])
             self.assertEqual([c.args[0] for c in call.call_args_list],["export-checkpoint","retire","submit","inspect"])
+            self.assertEqual(call.call_args_list[2].args,("submit","fixed-validate",project.POSTGRES_VALIDATOR,"/holodeck-go-postgres-validate"))
+            self.assertEqual(verify.call_args.args[0][1:3],["-profile",project.POSTGRES_PROFILE])
             self.assertEqual(call.call_args_list[2].kwargs,{"data":self.cp,"stdin":True})
             self.assertEqual((report/"validation-evidence.json").read_bytes(),b"verified")
 

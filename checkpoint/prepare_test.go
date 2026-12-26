@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/oorrwullie/holodeck/snapshot"
+	"github.com/oorrwullie/holodeck/validation"
 )
 
 func TestPrepareBindsTrustedSource(t *testing.T) {
@@ -51,6 +52,13 @@ func TestPrepareBindsTrustedSource(t *testing.T) {
 	}
 	if _, _, e = Prepare("job", "go-validation", data, commit, strings.Repeat("a", 40), expectedToolchain, expectedDeps); e == nil {
 		t.Fatal("accepted wrong tree")
+	}
+	pg, expectation, e := PrepareForProfile("pg-job", "go-project-postgres-validation", data, commit, tree, expectedToolchain, expectedDeps, validation.PostgresProfile)
+	if e != nil || len(pg.Argv) != 1 || pg.Argv[0] != "/holodeck-go-postgres-validate" || expectation.Profile != validation.PostgresProfile || expectation.BundleSHA256 != want.BundleSHA256 || !bytes.Equal(pg.Stdin, data) {
+		t.Fatalf("postgres request mismatch: %+v %v", expectation, e)
+	}
+	if _, _, e = PrepareForProfile("job", "go-validation", data, commit, tree, expectedToolchain, expectedDeps, "unknown-profile"); e == nil {
+		t.Fatal("unknown profile accepted")
 	}
 	data[0] ^= 0xff
 	if bytes.Equal(r.Stdin, data) {

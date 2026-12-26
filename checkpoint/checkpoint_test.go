@@ -122,3 +122,50 @@ func TestCanonicalEncodingAndTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPostgresEvidenceCannotDowngrade(t *testing.T) {
+	e, ticket, o, r := fixture()
+	e.Profile = validation.PostgresProfile
+	encode(t, o, r)
+	if _, err := Verify(e, ticket, o); err == nil {
+		t.Fatal("ordinary report accepted as postgres")
+	}
+	spec, _ := validation.ProfileSpec(e.Profile)
+	r.Profile, r.Version, r.PostgresVersion = spec.Name, spec.Version, spec.PostgresVersion
+	n := 0
+	r.Checks = append(r.Checks, validation.Check{Name: "postgres-race", Status: "passed", ExitCode: &n, DiagnosticSHA256: digest(nil)})
+	encode(t, o, r)
+	if got, err := Verify(e, ticket, o); err != nil || !got.Passed || !r.Passed() {
+		t.Fatalf("%+v %v", got, err)
+	}
+	ordinary := e
+	ordinary.Profile = ""
+	if _, err := Verify(ordinary, ticket, o); err == nil {
+		t.Fatal("postgres evidence accepted for ordinary profile")
+	}
+	for name, mutate := range map[string]func(*validation.Report){
+		"missing version": func(r *validation.Report) { r.PostgresVersion = "" },
+		"wrong version":   func(r *validation.Report) { r.PostgresVersion = "170011" },
+		"missing check":   func(r *validation.Report) { r.Checks = r.Checks[:4] },
+		"wrong check":     func(r *validation.Report) { r.Checks[4].Name = "test" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := r
+			bad.Checks = append([]validation.Check(nil), r.Checks...)
+			mutate(&bad)
+			encode(t, o, bad)
+			if _, err := Verify(e, ticket, o); err == nil || bad.Passed() {
+				t.Fatal("accepted incomplete postgres evidence")
+			}
+		})
+	}
+	r.Checks[4].Status = "failed"
+	n = 1
+	code := int32(1)
+	o.ExitCode = &code
+	o.State = v1.OperationState_OPERATION_STATE_FAILED
+	encode(t, o, r)
+	if got, err := Verify(e, ticket, o); err != nil || got.Passed {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

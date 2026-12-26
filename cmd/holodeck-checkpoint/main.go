@@ -42,14 +42,18 @@ func readOperation(path string) (*v1.Operation, error) {
 	return &o, nil
 }
 func run(args []string, out io.Writer) (int, error) {
+	profile := ""
+	if len(args) == 9 && args[0] == "-profile" {
+		profile, args = args[1], args[2:]
+	}
 	if len(args) != 7 {
-		return 2, errors.New("usage: holodeck-checkpoint BUNDLE COMMIT TREE 'go version ...' DEPENDENCY_SHA256 ACCEPTED_TICKET_JSON TERMINAL_RESULT_JSON")
+		return 2, errors.New("usage: holodeck-checkpoint [-profile PROFILE] BUNDLE COMMIT TREE 'go version ...' DEPENDENCY_SHA256 ACCEPTED_TICKET_JSON TERMINAL_RESULT_JSON")
 	}
 	b, err := readBounded(args[0], snapshot.MaxEncoded)
 	if err != nil {
 		return 2, err
 	}
-	expected, err := checkpoint.InspectBundle(b, args[1], args[2], args[3], args[4])
+	expected, err := checkpoint.InspectBundleForProfile(b, args[1], args[2], args[3], args[4], profile)
 	if err != nil {
 		return 2, err
 	}
