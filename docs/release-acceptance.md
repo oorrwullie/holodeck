@@ -143,3 +143,14 @@ multiple principals and untrusted certificate rejection. Validate the actual
 consumer's access boundary and representative project (including dependency
 artifact and source-size limits), and obtain explicit approval before real
 workload deployment. No physical-host result is asserted by this repository.
+
+### Executable workspace mounts
+
+On the dedicated ARM64 rootless Docker 29.10.2 host, omitting `exec` from
+workspace tmpfs options produced an effective `noexec` mount and prevented
+Go test binaries from running. Explicit `exec` corrected the behavior in a
+separate disposable container. The adapter requests `exec` for `/workspace`
+and retains `noexec` for `/tmp`; the probe checks effective mount flags and
+the MCP checkpoint stage exercises actual Go test execution. Retire existing
+workspaces with the original supervisor before upgrading, since the expected
+mount configuration changes. Preserve prior acceptance reports.

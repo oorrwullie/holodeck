@@ -193,7 +193,7 @@ func desired(i runtime.Intent) (createConfig, error) {
 	h.NanoCpus = int64(p.CPUMillicores) * 1000000
 	h.PidsLimit = int64(p.PIDs)
 	h.ShmSize = 8 * mib
-	h.Tmpfs = map[string]string{"/workspace": fmt.Sprintf("rw,nosuid,nodev,size=%d,uid=10001,gid=10001,mode=0700", p.DiskBytes-24*mib), "/tmp": "rw,nosuid,nodev,noexec,size=16777216,mode=1777"}
+	h.Tmpfs = map[string]string{"/workspace": fmt.Sprintf("rw,nosuid,nodev,exec,size=%d,uid=10001,gid=10001,mode=0700", p.DiskBytes-24*mib), "/tmp": "rw,nosuid,nodev,noexec,size=16777216,mode=1777"}
 	h.RestartPolicy.Name = "no"
 	h.LogConfig.Type = "none"
 	return c, nil
