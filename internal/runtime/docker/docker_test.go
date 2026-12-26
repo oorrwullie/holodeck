@@ -370,3 +370,39 @@ func TestWorkspaceFiniteLifetimeAndIncarnation(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestPostgresWorkspaceExampleRemainsDisconnected(t *testing.T) {
+	raw, err := os.ReadFile("../../../deploy/policy.go-postgres-workspace.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg policy.Config
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err = dec.Decode(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	p, err := policy.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := p.Authorize("development-agent", "go-postgres-workspace", policy.Provision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := intent()
+	i.Profile = profile
+	i.Identity.ProfileID = profile.ID
+	i.Identity.Capability = "go-postgres-workspace"
+	got, err := desired(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := got.HostConfig
+	if !got.NetworkDisabled || got.User != "10001:10001" || h.NetworkMode != "none" || h.IpcMode != "private" || !h.ReadonlyRootfs || h.Privileged || len(h.Binds) != 0 || len(h.Mounts) != 0 || len(h.PortBindings) != 0 || h.PublishAllPorts || len(h.CapAdd) != 0 || len(h.CapDrop) != 1 || h.CapDrop[0] != "ALL" || h.Memory != int64(profile.MemoryBytes) || h.MemorySwap != h.Memory || h.PidsLimit != int64(profile.PIDs) || len(got.Cmd) != 1 || got.Cmd[0] != "14400" || len(h.Tmpfs) != 2 || h.ShmSize != 8*mib {
+		t.Fatalf("postgres profile weakened runtime constraints: %+v", got)
+	}
+	if _, err = p.Authorize("other-agent", "go-postgres-workspace", policy.Provision); !errors.Is(err, policy.ErrDenied) {
+		t.Fatal(err)
+	}
+}

@@ -39,3 +39,5 @@ Workspaces support [bounded file transfer and exact checkpoint export](docs/work
 Go workspaces and disposable validation use [sealed offline dependency artifacts](docs/dependencies.md) prepared from a reviewed local proxy.
 
 Agents can use the [MCP bridge](docs/mcp.md) over stdio or explicitly configured private mTLS HTTP.
+
+For database-backed development use the separate [PostgreSQL workspace profile](docs/postgres-workspaces.md).

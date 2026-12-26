@@ -1,0 +1,17 @@
+# Optional operator-side base preparation. Stage reviewed PostgreSQL 17.12
+# bookworm packages and their complete compatible dependency closure in debs/.
+# This is an offline build step, not a runtime package acquisition mechanism.
+ARG GO_BASE
+FROM ${GO_BASE}
+USER 0:0
+COPY debs/ /tmp/holodeck-debs/
+RUN set -eu; \
+    if test -e /usr/sbin/policy-rc.d; then mv /usr/sbin/policy-rc.d /tmp/holodeck-policy-rc.saved; fi; \
+    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 0755 /usr/sbin/policy-rc.d; \
+    mkdir -p /etc/postgresql-common; printf 'create_main_cluster = false\n' > /etc/postgresql-common/createcluster.conf; \
+    DEBIAN_FRONTEND=noninteractive dpkg --force-confold -i /tmp/holodeck-debs/*.deb; \
+    dpkg --audit > /tmp/holodeck-dpkg-audit; test ! -s /tmp/holodeck-dpkg-audit; \
+    test ! -d /var/lib/postgresql/17/main; \
+    /usr/lib/postgresql/17/bin/postgres --version | grep -E '^postgres \(PostgreSQL\) 17\.12( |$)'; \
+    rm -rf /tmp/holodeck-debs /tmp/holodeck-dpkg-audit /usr/sbin/policy-rc.d; \
+    if test -e /tmp/holodeck-policy-rc.saved; then mv /tmp/holodeck-policy-rc.saved /usr/sbin/policy-rc.d; fi
