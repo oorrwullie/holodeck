@@ -1,0 +1,27 @@
+# Administrator supplies an already reviewed architecture-specific Debian-based
+# base containing Go, Git, PostgreSQL 17.12 and client utilities. No inherited
+# VOLUME declarations permitted (the runtime rejects them).
+# Build with --network none --pull=false and select the exact resulting image ID.
+ARG GO_POSTGRES_BASE
+FROM ${GO_POSTGRES_BASE}
+USER 0:0
+# PostgreSQL initdb resolves the invoking numeric UID through the passwd
+# database. Never run the server as root or change the runtime's fixed UID.
+RUN set -eu; \
+    if ! getent group 10001 >/dev/null; then groupadd -g 10001 holodeck; fi; \
+    if ! getent passwd 10001 >/dev/null; then useradd -u 10001 -g 10001 -M -d /workspace -s /bin/sh holodeck; fi; \
+    test "$(getent passwd 10001 | cut -d: -f4)" = 10001; \
+    /usr/local/go/bin/go version; git --version; cc --version; \
+    /usr/lib/postgresql/17/bin/postgres --version | grep -E '^postgres \(PostgreSQL\) 17\.12( |$)'; \
+    for tool in initdb pg_ctl psql; do test -x "/usr/lib/postgresql/17/bin/$tool"; done
+COPY jj /usr/local/bin/jj
+RUN chmod 0555 /usr/local/bin/jj && test "$(jj --version)" = 'jj 0.48.0'
+COPY holodeck-workspace /holodeck-workspace
+COPY holodeck-postgres /holodeck-postgres
+COPY deps/ /opt/holodeck/dependencies/
+RUN chmod 0555 /holodeck-workspace /holodeck-postgres && chmod -R a+rX,a-w /opt/holodeck/dependencies
+USER 10001:10001
+ENV HOME=/workspace TMPDIR=/workspace PATH=/usr/local/go/bin:/usr/lib/postgresql/17/bin:/usr/bin:/bin GOCACHE=/workspace/.cache/go-build GOMODCACHE=/workspace/.cache/go-mod GOPROXY=file:///opt/holodeck/dependencies/proxy GONOPROXY=none GONOSUMDB=none GOPRIVATE="" GOSUMDB=off GOTOOLCHAIN=local GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GOVCS=*:off GOWORK=off GOENV=off GOTELEMETRY=off CGO_ENABLED=0 GOFLAGS="-mod=readonly -modcacherw" PGHOST=/workspace/.holodeck-postgres/socket PGPORT=5432 PGUSER=holodeck PGDATABASE=postgres PGSSLMODE=disable PGCONNECT_TIMEOUT=5
+WORKDIR /workspace
+ENTRYPOINT ["/bin/sleep"]
+CMD ["infinity"]
