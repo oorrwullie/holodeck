@@ -105,7 +105,7 @@ func (c *Client) Submit(ctx context.Context, r Request) (*v1.Sandbox, *v1.Operat
 	}
 	allowed := false
 	for _, cap := range discovery.Capabilities {
-		if cap == nil || cap.Name != r.Capability {
+		if cap == nil || cap.Name != r.Capability || cap.Workspace {
 			continue
 		}
 		provision, execute := false, false
@@ -122,7 +122,7 @@ func (c *Client) Submit(ctx context.Context, r Request) (*v1.Sandbox, *v1.Operat
 	if err != nil {
 		return nil, nil, err
 	}
-	if s == nil || s.Id == "" || s.Generation == 0 || s.Capability != r.Capability {
+	if s == nil || s.Id == "" || s.Generation == 0 || s.Capability != r.Capability || s.Workspace || s.ExpiresUnix != 0 {
 		return nil, nil, ErrProtocol
 	}
 	// A terminal sandbox can be an idempotent retry of a completed execution.

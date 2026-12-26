@@ -34,10 +34,17 @@ type Record struct {
 	ExecutionID     string
 	ExecutionKey    string
 	ExecutionHash   string
+	ExpiresAt       int64
+	RunEpoch        string
+	ExecutionCount  uint32
 }
 
 var bucket = []byte("sandbox-intents-v1")
 var operationBucket = []byte("execution-tickets-v1")
+var executionKeyBucket = []byte("execution-keys-v1")
+
+const maxOperations = 8192
+const maxWorkspaceOperations = 1024
 
 // Ledger is owned by one supervisor. The database lock prevents a second
 // process opening the same ledger; the administrator must not share a runtime
@@ -69,7 +76,10 @@ func Open(path string) (*Ledger, error) {
 		if _, err := tx.CreateBucketIfNotExists(bucket); err != nil {
 			return err
 		}
-		_, err := tx.CreateBucketIfNotExists(operationBucket)
+		if _, err := tx.CreateBucketIfNotExists(operationBucket); err != nil {
+			return err
+		}
+		_, err := tx.CreateBucketIfNotExists(executionKeyBucket)
 		return err
 	}); err != nil {
 		db.Close()
@@ -89,10 +99,16 @@ func (l *Ledger) records() ([]Record, error) {
 			if r.Intent.Identity.SandboxID != string(k) || !validID(string(k)) || r.Intent.Identity.Generation != 1 || !validKey(r.ProvisionKey) {
 				return errors.New("invalid ledger record")
 			}
+			if (r.Intent.Profile.WorkspaceTTLSeconds != 0) != (r.ExpiresAt > 0) {
+				return errors.New("invalid workspace expiry")
+			}
 			switch r.State {
 			case Provisioning, Ready, Executing, Retiring, Retired, Quarantined:
 			default:
 				return errors.New("invalid ledger state")
+			}
+			if r.Intent.Profile.WorkspaceTTLSeconds != 0 && (r.State == Ready || r.State == Executing) && r.RunEpoch == "" {
+				return errors.New("workspace missing run epoch")
 			}
 			if (r.State == Ready || r.State == Executing) && r.BackendID == "" {
 				return errors.New("ready record without backend identity")
@@ -129,8 +145,25 @@ func (l *Ledger) operation(id string) (Operation, error) {
 	return o, err
 }
 
-// Persist the sandbox transition and its ticket atomically.
+// The key is principal-scoped; principal IDs and keys cannot contain NUL.
+func executionKey(owner, key string) []byte { return []byte(owner + "\x00" + key) }
+
+func (l *Ledger) byExecutionKey(owner, key string) (string, error) {
+	var id string
+	err := l.db.View(func(tx *bolt.Tx) error {
+		id = string(tx.Bucket(executionKeyBucket).Get(executionKey(owner, key)))
+		return nil
+	})
+	return id, err
+}
+
+// Persist the sandbox transition, ticket and idempotency index atomically.
 func (l *Ledger) putExecution(r Record, o Operation) error {
+	if r.ExecutionID != o.ID || r.Intent.Identity.SandboxID != o.SandboxID || r.Intent.Identity.Generation != o.Generation || !validKey(r.ExecutionKey) {
+		return ErrInvalid
+	}
+	o.RequestHash = r.ExecutionHash
+	o.RequestKey = r.ExecutionKey
 	rdata, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -140,6 +173,18 @@ func (l *Ledger) putExecution(r Record, o Operation) error {
 		return err
 	}
 	return l.db.Update(func(tx *bolt.Tx) error {
+		ops := tx.Bucket(operationBucket)
+		keys := tx.Bucket(executionKeyBucket)
+		k := executionKey(r.Intent.Identity.Owner, r.ExecutionKey)
+		if prior := keys.Get(k); prior != nil && string(prior) != o.ID {
+			return ErrConflict
+		}
+		if ops.Get([]byte(o.ID)) == nil && ops.Stats().KeyN >= maxOperations {
+			return ErrCapacity
+		}
+		if err := keys.Put(k, []byte(o.ID)); err != nil {
+			return err
+		}
 		if err := tx.Bucket(bucket).Put([]byte(r.Intent.Identity.SandboxID), rdata); err != nil {
 			return err
 		}

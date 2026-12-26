@@ -249,6 +249,7 @@ type GetCapabilitiesResponse struct {
 	Capabilities   []*Capability `protobuf:"bytes,1,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	ExecutionReady bool          `protobuf:"varint,2,opt,name=execution_ready,json=executionReady,proto3" json:"execution_ready,omitempty"`
 	LifecycleReady bool          `protobuf:"varint,3,opt,name=lifecycle_ready,json=lifecycleReady,proto3" json:"lifecycle_ready,omitempty"`
+	WorkspaceReady bool          `protobuf:"varint,4,opt,name=workspace_ready,json=workspaceReady,proto3" json:"workspace_ready,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -304,11 +305,20 @@ func (x *GetCapabilitiesResponse) GetLifecycleReady() bool {
 	return false
 }
 
+func (x *GetCapabilitiesResponse) GetWorkspaceReady() bool {
+	if x != nil {
+		return x.WorkspaceReady
+	}
+	return false
+}
+
 type Capability struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	ProfileId     string                 `protobuf:"bytes,2,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	Actions       []Action               `protobuf:"varint,3,rep,packed,name=actions,proto3,enum=holodeck.v1.Action" json:"actions,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	ProfileId string                 `protobuf:"bytes,2,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Actions   []Action               `protobuf:"varint,3,rep,packed,name=actions,proto3,enum=holodeck.v1.Action" json:"actions,omitempty"`
+	// Server-owned reusable workspace profile, never a caller option.
+	Workspace     bool `protobuf:"varint,4,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -364,13 +374,23 @@ func (x *Capability) GetActions() []Action {
 	return nil
 }
 
+func (x *Capability) GetWorkspace() bool {
+	if x != nil {
+		return x.Workspace
+	}
+	return false
+}
+
 type Sandbox struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Generation    uint64                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
-	Capability    string                 `protobuf:"bytes,3,opt,name=capability,proto3" json:"capability,omitempty"`
-	ProfileId     string                 `protobuf:"bytes,4,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	State         SandboxState           `protobuf:"varint,5,opt,name=state,proto3,enum=holodeck.v1.SandboxState" json:"state,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Generation uint64                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	Capability string                 `protobuf:"bytes,3,opt,name=capability,proto3" json:"capability,omitempty"`
+	ProfileId  string                 `protobuf:"bytes,4,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	State      SandboxState           `protobuf:"varint,5,opt,name=state,proto3,enum=holodeck.v1.SandboxState" json:"state,omitempty"`
+	Workspace  bool                   `protobuf:"varint,6,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Absolute server-owned expiry (Unix seconds); zero for disposable profiles.
+	ExpiresUnix   int64 `protobuf:"varint,7,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -438,6 +458,20 @@ func (x *Sandbox) GetState() SandboxState {
 		return x.State
 	}
 	return SandboxState_SANDBOX_STATE_UNSPECIFIED
+}
+
+func (x *Sandbox) GetWorkspace() bool {
+	if x != nil {
+		return x.Workspace
+	}
+	return false
+}
+
+func (x *Sandbox) GetExpiresUnix() int64 {
+	if x != nil {
+		return x.ExpiresUnix
+	}
+	return 0
 }
 
 type ProvisionRequest struct {
@@ -866,17 +900,19 @@ var File_api_holodeck_v1_holodeck_proto protoreflect.FileDescriptor
 const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"\n" +
 	"\x1eapi/holodeck/v1/holodeck.proto\x12\vholodeck.v1\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"\xa8\x01\n" +
+	"\x16GetCapabilitiesRequest\"\xd1\x01\n" +
 	"\x17GetCapabilitiesResponse\x12;\n" +
 	"\fcapabilities\x18\x01 \x03(\v2\x17.holodeck.v1.CapabilityR\fcapabilities\x12'\n" +
 	"\x0fexecution_ready\x18\x02 \x01(\bR\x0eexecutionReady\x12'\n" +
-	"\x0flifecycle_ready\x18\x03 \x01(\bR\x0elifecycleReady\"n\n" +
+	"\x0flifecycle_ready\x18\x03 \x01(\bR\x0elifecycleReady\x12'\n" +
+	"\x0fworkspace_ready\x18\x04 \x01(\bR\x0eworkspaceReady\"\x8c\x01\n" +
 	"\n" +
 	"Capability\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"profile_id\x18\x02 \x01(\tR\tprofileId\x12-\n" +
-	"\aactions\x18\x03 \x03(\x0e2\x13.holodeck.v1.ActionR\aactions\"\xa9\x01\n" +
+	"\aactions\x18\x03 \x03(\x0e2\x13.holodeck.v1.ActionR\aactions\x12\x1c\n" +
+	"\tworkspace\x18\x04 \x01(\bR\tworkspace\"\xea\x01\n" +
 	"\aSandbox\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -887,7 +923,9 @@ const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"capability\x12\x1d\n" +
 	"\n" +
 	"profile_id\x18\x04 \x01(\tR\tprofileId\x12/\n" +
-	"\x05state\x18\x05 \x01(\x0e2\x19.holodeck.v1.SandboxStateR\x05state\"[\n" +
+	"\x05state\x18\x05 \x01(\x0e2\x19.holodeck.v1.SandboxStateR\x05state\x12\x1c\n" +
+	"\tworkspace\x18\x06 \x01(\bR\tworkspace\x12!\n" +
+	"\fexpires_unix\x18\a \x01(\x03R\vexpiresUnix\"[\n" +
 	"\x10ProvisionRequest\x12\x1e\n" +
 	"\n" +
 	"capability\x18\x01 \x01(\tR\n" +

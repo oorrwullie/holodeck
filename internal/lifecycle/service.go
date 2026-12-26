@@ -7,6 +7,7 @@ import (
 	"errors"
 	"regexp"
 	"sync"
+	"time"
 
 	"github.com/oorrwullie/holodeck/internal/policy"
 	"github.com/oorrwullie/holodeck/internal/runtime"
@@ -38,6 +39,7 @@ type Service struct {
 	policy           *policy.Policy
 	backends         map[string]runtime.Backend
 	executionEnabled bool
+	workspaceEnabled bool
 	closing          bool
 	workers          sync.WaitGroup
 	cancellations    map[string]context.CancelFunc
@@ -79,12 +81,18 @@ func (s *Service) Provision(ctx context.Context, owner, capability, key string) 
 	if err != nil {
 		return Record{}, err
 	}
+	if p.WorkspaceTTLSeconds != 0 && !s.WorkspaceEnabled() {
+		return Record{}, ErrDisabled
+	}
 	if err := s.lock(ctx); err != nil {
 		return Record{}, err
 	}
 	defer s.unlock()
 	if err := ctx.Err(); err != nil {
 		return Record{}, err
+	}
+	if s.closing {
+		return Record{}, runtime.ErrUnavailable
 	}
 	records, err := s.ledger.records()
 	if err != nil {
@@ -99,6 +107,9 @@ func (s *Service) Provision(ctx context.Context, owner, capability, key string) 
 			if r.State == Retiring || r.State == Executing {
 				return r, nil
 			}
+			if r.expired(time.Now()) {
+				return s.expire(ctx, r)
+			}
 			return s.reconcile(ctx, r)
 		}
 		if r.State != Retired {
@@ -112,7 +123,11 @@ func (s *Service) Provision(ctx context.Context, owner, capability, key string) 
 		return Record{}, runtime.ErrUnavailable
 	}
 	id := runtime.Identity{SandboxID: newID(), Generation: 1, OperationID: newID(), Owner: owner, Capability: capability, ProfileID: p.ID}
-	r, err := s.save(Record{Intent: runtime.Intent{Identity: id, Profile: p}, ProvisionKey: key}, Provisioning)
+	r := Record{Intent: runtime.Intent{Identity: id, Profile: p}, ProvisionKey: key}
+	if p.WorkspaceTTLSeconds != 0 {
+		r.ExpiresAt = time.Now().Add(time.Duration(p.WorkspaceTTLSeconds) * time.Second).Unix()
+	}
+	r, err = s.save(r, Provisioning)
 	if err != nil {
 		return Record{}, err
 	}
@@ -150,6 +165,11 @@ func (s *Service) Inspect(ctx context.Context, owner, id string) (Record, error)
 	}
 	// Inspect is not permission to create or delete. Only observe ready sandboxes.
 	if r.State != Ready {
+		return r, nil
+	}
+	if r.expired(time.Now()) {
+		// Read-only projection until the supervisor reaps the resource.
+		r.State = Retiring
 		return r, nil
 	}
 	return s.reconcile(ctx, r)
@@ -281,9 +301,15 @@ func (s *Service) reconcile(ctx context.Context, r Record) (Record, error) {
 				return Record{}, runtime.ErrUnavailable
 			}
 		}
+		if r.Intent.Profile.WorkspaceTTLSeconds != 0 {
+			if obs.RunEpoch == "" {
+				return s.save(r, Quarantined)
+			}
+			r.RunEpoch = obs.RunEpoch
+		}
 		return s.save(r, Ready)
 	case Ready:
-		if !obs.Ready {
+		if !obs.Ready || !r.sameEpoch(obs) {
 			return s.save(r, Quarantined)
 		}
 		return r, nil
@@ -327,6 +353,12 @@ func (s *Service) Recover(ctx context.Context) error {
 		}
 		if r.State == Executing {
 			if err := s.recoverExecution(ctx, r); err != nil {
+				return err
+			}
+			continue
+		}
+		if r.expired(time.Now()) || (r.Intent.Profile.WorkspaceTTLSeconds != 0 && !s.WorkspaceEnabled()) {
+			if _, err := s.expire(ctx, r); err != nil {
 				return err
 			}
 			continue

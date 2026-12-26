@@ -25,3 +25,5 @@ Docker exec create uses the verified full container ID, fixed nonroot UID:GID, f
 The opt-in flag is for controlled host acceptance, not certification. Before production, exercise on the dedicated rootless ARM64 host: observed exec UID and cgroup/namespace/seccomp limits, actual network denial and no host mounts, large/malformed output, timeout, cancellation with descendants, early PID 1 exit, daemon and supervisor crash/restart, exact deletion and independent resource checks. The current HTTP fixtures and Go race tests do not prove kernel containment or actual Docker attach behavior. See [consumer integration and host acceptance](integration.md).
 
 Reference: [Docker Engine API v1.44](https://docs.docker.com/reference/api/engine/version/v1.44/).
+
+Reusable workspace execution is a separate administrator-selected profile mode; see [workspace semantics](workspaces.md). The disposable contract described above remains unchanged.

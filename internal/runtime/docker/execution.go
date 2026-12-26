@@ -51,7 +51,7 @@ func (b *Backend) Execute(ctx context.Context, i runtime.Intent, obs runtime.Obs
 	if err != nil {
 		return runtime.ExecutionResult{}, err
 	}
-	if !current.Ready || current.BackendID != obs.BackendID {
+	if !current.Ready || current.BackendID != obs.BackendID || (i.Profile.WorkspaceTTLSeconds != 0 && (obs.RunEpoch == "" || current.RunEpoch != obs.RunEpoch)) {
 		return runtime.ExecutionResult{}, runtime.ErrIsolationUnverified
 	}
 	var created struct {
@@ -74,7 +74,7 @@ func (b *Backend) Execute(ctx context.Context, i runtime.Intent, obs runtime.Obs
 	if err != nil {
 		return runtime.ExecutionResult{}, err
 	}
-	if !current.Ready || current.BackendID != obs.BackendID {
+	if !current.Ready || current.BackendID != obs.BackendID || (i.Profile.WorkspaceTTLSeconds != 0 && (obs.RunEpoch == "" || current.RunEpoch != obs.RunEpoch)) {
 		return runtime.ExecutionResult{}, runtime.ErrIsolationUnverified
 	}
 	var result runtime.ExecutionResult

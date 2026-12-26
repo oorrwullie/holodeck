@@ -27,17 +27,17 @@ const (
 )
 
 type Operation struct {
-	ID, SandboxID   string
-	Generation      uint64
-	State           OperationState
-	CancelRequested bool
-	ExitCode        *int32
-	Stdout, Stderr  []byte
-	Truncated       bool
+	ID, SandboxID           string
+	Generation              uint64
+	State                   OperationState
+	CancelRequested         bool
+	ExitCode                *int32
+	Stdout, Stderr          []byte
+	Truncated               bool
+	RequestKey, RequestHash string
 }
 
-// EnableExecution is startup-only. Explicit opt-in permits one invocation per
-// sandbox and implies supervisor-owned destructive cleanup after every outcome.
+// EnableExecution is startup-only. Explicit opt-in permits disposable execution. Reusable workspaces require an additional opt-in.
 func (s *Service) EnableExecution()       { s.executionEnabled = true }
 func (s *Service) ExecutionEnabled() bool { return s != nil && s.executionEnabled }
 func validArgv(argv []string) bool {
@@ -93,6 +93,22 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	if generation != r.Intent.Identity.Generation {
 		return Operation{}, ErrConflict
 	}
+	// Durable index includes all historical workspace tickets. The scan is a
+	// compatibility fallback for pre-index disposable ledgers.
+	previous, err := s.ledger.byExecutionKey(owner, key)
+	if err != nil {
+		return Operation{}, err
+	}
+	if previous != "" {
+		o, err := s.ledger.operation(previous)
+		if err != nil {
+			return Operation{}, err
+		}
+		if o.SandboxID != id || o.Generation != generation || o.RequestKey != key || o.RequestHash != hash {
+			return Operation{}, ErrConflict
+		}
+		return o, nil
+	}
 	for _, other := range records {
 		if other.Intent.Identity.Owner == owner && other.ExecutionKey == key {
 			if other.Intent.Identity.SandboxID != id || other.ExecutionHash != hash {
@@ -101,8 +117,14 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 			return s.ledger.operation(other.ExecutionID)
 		}
 	}
-	if r.State != Ready || r.ExecutionID != "" {
+	if r.Intent.Profile.WorkspaceTTLSeconds != 0 && !s.WorkspaceEnabled() {
+		return Operation{}, ErrDisabled
+	}
+	if r.expired(time.Now()) || r.State != Ready || (r.Intent.Profile.WorkspaceTTLSeconds == 0 && r.ExecutionID != "") {
 		return Operation{}, ErrBusy
+	}
+	if r.Intent.Profile.WorkspaceTTLSeconds != 0 && r.ExecutionCount >= maxWorkspaceOperations {
+		return Operation{}, ErrCapacity
 	}
 	b := s.backends[r.Intent.Profile.Runtime]
 	executor, ok := b.(runtime.Executor)
@@ -110,7 +132,7 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 		return Operation{}, ErrDisabled
 	}
 	obs, err := b.Inspect(ctx, r.Intent, r.BackendID)
-	if unsafeObservation(err) || errors.Is(err, runtime.ErrNotFound) || (err == nil && (runtime.Verify(r.Intent, obs) != nil || obs.BackendID != r.BackendID || !obs.Ready)) {
+	if unsafeObservation(err) || errors.Is(err, runtime.ErrNotFound) || (err == nil && (runtime.Verify(r.Intent, obs) != nil || obs.BackendID != r.BackendID || !obs.Ready || !r.sameEpoch(obs))) {
 		if _, e := s.save(r, Quarantined); e != nil {
 			return Operation{}, e
 		}
@@ -124,15 +146,26 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	r.ExecutionID = o.ID
 	r.ExecutionKey = key
 	r.ExecutionHash = hash
+	r.ExecutionCount++
 	if err = s.ledger.putExecution(r, o); err != nil {
 		return Operation{}, err
 	}
 	// The RPC lifetime is not the execution lifetime. Persist before starting.
-	runCtx, cancel := context.WithTimeout(context.Background(), time.Duration(r.Intent.Profile.MaxExecutionSeconds)*time.Second)
+	deadline := time.Now().Add(time.Duration(r.Intent.Profile.MaxExecutionSeconds) * time.Second)
+	if r.ExpiresAt != 0 {
+		deadline = minTime(deadline, time.Unix(r.ExpiresAt, 0))
+	}
+	runCtx, cancel := context.WithDeadline(context.Background(), deadline)
 	s.cancellations[o.ID] = cancel
 	s.workers.Add(1)
 	go s.runExecution(runCtx, cancel, r, o, obs, executor, append([]string(nil), argv...), append([]byte(nil), stdin...))
 	return o, nil
+}
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }
 func (s *Service) runExecution(ctx context.Context, cancel context.CancelFunc, r Record, o Operation, obs runtime.Observation, e runtime.Executor, argv []string, stdin []byte) {
 	defer s.workers.Done()
@@ -159,6 +192,42 @@ func (s *Service) runExecution(ctx context.Context, cancel context.CancelFunc, r
 	m := min(limit-n, len(result.Stderr))
 	o.Stderr = append([]byte(nil), result.Stderr[:m]...)
 	o.Truncated = result.Truncated || n < len(result.Stdout) || m < len(result.Stderr)
+	// A complete normal workspace invocation may retain the sandbox, including
+	// a nonzero exit. Background processes remain inside this same isolated
+	// workspace; only one control-plane invocation at a time is accepted.
+	if r.Intent.Profile.WorkspaceTTLSeconds != 0 && (o.State == Succeeded || o.State == Failed) {
+		verifyCtx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+		current, verifyErr := s.backends[r.Intent.Profile.Runtime].Inspect(verifyCtx, r.Intent, r.BackendID)
+		stop()
+		if verifyErr == nil && runtime.Verify(r.Intent, current) == nil && current.BackendID == r.BackendID && current.Ready && r.sameEpoch(current) {
+			_ = s.lock(context.Background())
+			latest, loadErr := s.ledger.operation(o.ID)
+			if loadErr == nil && !latest.CancelRequested && !r.expired(time.Now()) && !s.closing && ctx.Err() == nil {
+				r.State = Ready
+				if err := s.ledger.putExecution(r, o); err != nil {
+					log.Printf("Holodeck: workspace finalization failed for %s; restart required", o.ID)
+				}
+				delete(s.cancellations, o.ID)
+				s.unlock()
+				return
+			}
+			s.unlock()
+		} else {
+			o.State = Uncertain
+			o.ExitCode = nil
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			o.State = Cancelled
+			o.ExitCode = nil
+		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) || r.expired(time.Now()) {
+			o.State = TimedOut
+			o.ExitCode = nil
+		}
+		if o.State == Succeeded || o.State == Failed {
+			o.State = Uncertain
+			o.ExitCode = nil
+		}
+	}
 	// Cleanup is independent of the cancelled execution context. No caller can
 	// claim cancellation/success until exact owned sandbox absence is established.
 	cleanup, c := context.WithTimeout(context.Background(), 45*time.Second)
@@ -244,7 +313,21 @@ func (s *Service) findOperation(owner, id string, action policy.Action) (Record,
 	if err != nil {
 		return Record{}, Operation{}, err
 	}
-	if r.ExecutionID != o.ID || r.Intent.Identity.Generation != o.Generation {
+	if r.Intent.Identity.Generation != o.Generation {
+		return Record{}, Operation{}, ErrInvalid
+	}
+	if r.ExecutionID != o.ID {
+		// Historical reusable ticket: require exact principal-scoped index and
+		// a terminal state; an old running ticket can never be cancelled.
+		if r.Intent.Profile.WorkspaceTTLSeconds == 0 || o.State == Running || !validKey(o.RequestKey) {
+			return Record{}, Operation{}, ErrInvalid
+		}
+		indexed, err := s.ledger.byExecutionKey(owner, o.RequestKey)
+		if err != nil || indexed != o.ID {
+			return Record{}, Operation{}, ErrInvalid
+		}
+	}
+	if o.State == Running && r.State != Executing {
 		return Record{}, Operation{}, ErrInvalid
 	}
 	return r, o, nil

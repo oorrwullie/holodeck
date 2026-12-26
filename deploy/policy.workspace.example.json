@@ -1,0 +1,43 @@
+{
+  "profiles": [
+    {
+      "id": "workspace-acceptance-v1",
+      "runtime": "docker",
+      "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "cpu_millicores": 500,
+      "memory_bytes": 134217728,
+      "disk_bytes": 67108864,
+      "pids": 32,
+      "max_execution_seconds": 5,
+      "max_output_bytes": 4096,
+      "workspace_ttl_seconds": 600
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "workspace-acceptance",
+      "profile_id": "workspace-acceptance-v1"
+    }
+  ],
+  "principals": [
+    {
+      "id": "host-acceptance",
+      "certificate_sha256": [
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "grants": [
+        {
+          "capability": "workspace-acceptance",
+          "actions": [
+            "provision",
+            "inspect",
+            "retire",
+            "execute",
+            "get_operation",
+            "cancel_operation"
+          ]
+        }
+      ]
+    }
+  ]
+}

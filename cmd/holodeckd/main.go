@@ -113,8 +113,12 @@ func run() error {
 	caPath := flag.String("client-ca", "", "trusted client CA PEM")
 	socket := flag.String("docker-socket", "", "dedicated rootless Docker Unix socket")
 	state := flag.String("state", "", "absolute supervisor ledger path in private directory")
-	enableExecution := flag.Bool("enable-execution", false, "enable one-shot sandbox execution after host acceptance")
+	enableExecution := flag.Bool("enable-execution", false, "enable sandbox execution after host acceptance")
+	enableWorkspaces := flag.Bool("enable-workspaces", false, "enable reusable workspace profiles after host acceptance")
 	flag.Parse()
+	if *enableWorkspaces && !*enableExecution {
+		return errors.New("workspaces require explicit execution enablement")
+	}
 	if *enableExecution && *socket == "" {
 		return errors.New("execution requires lifecycle configuration")
 	}
@@ -161,6 +165,9 @@ func run() error {
 		if *enableExecution {
 			l.EnableExecution()
 		}
+		if *enableWorkspaces {
+			l.EnableWorkspaces()
+		}
 		defer l.Close()
 		if err = l.Recover(startup); err != nil {
 			return fmt.Errorf("sandbox recovery failed: %w", err)
@@ -177,6 +184,30 @@ func run() error {
 	defer listener.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if l != nil {
+		// Stop and join the reaper before closing the supervisor/ledger.
+		reaperCtx, cancelReaper := context.WithCancel(ctx)
+		done := make(chan struct{})
+		defer func() { cancelReaper(); <-done }()
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-reaperCtx.Done():
+					return
+				case <-ticker.C:
+					sweepCtx, cancel := context.WithTimeout(reaperCtx, 45*time.Second)
+					e := l.SweepExpired(sweepCtx)
+					cancel()
+					if e != nil && reaperCtx.Err() == nil {
+						log.Printf("Holodeck: workspace expiry sweep: %v", e)
+					}
+				}
+			}
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		done := make(chan struct{})

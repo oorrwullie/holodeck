@@ -1,6 +1,6 @@
 # Architecture
 
-Holodeck manages isolated resources; it does not supervise development methodology, implement CI, publish source to GitHub, or make autonomous task decisions. First target is a secure execution capability; persistent development workspaces follow.
+Holodeck manages isolated resources; it does not supervise development methodology, implement CI, publish source to GitHub, or make autonomous task decisions. First target is a secure execution capability; reusable development workspaces are separately opted in.
 
 ## Boundaries
 
@@ -26,4 +26,4 @@ See [lifecycle](lifecycle.md). The runtime interface permits additional adapters
 
 ## Pending acceptance before execution
 
-See [execution](execution.md) for one-shot sandbox execution, tickets and verified cleanup. Actual host isolation, resource enforcement, execution and cancellation acceptance, persistent development workspace design, consumer integration, and deployment acceptance remain gates. Mock protocol coverage does not establish real containment.
+See [execution](execution.md) for one-shot sandbox execution, tickets and verified cleanup. Actual host isolation, resource enforcement, execution and cancellation acceptance, reusable workspace host acceptance, consumer integration, and deployment acceptance remain gates. See [workspace semantics](workspaces.md). Mock protocol coverage does not establish real containment.
