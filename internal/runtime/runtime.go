@@ -1,0 +1,66 @@
+// Package runtime defines the initial supervisor-to-runtime contract.
+// Its implementation must not use consumer input to configure the host.
+package runtime
+
+import (
+	"context"
+	"errors"
+
+	"github.com/oorrwullie/holodeck/internal/policy"
+)
+
+var (
+	ErrNotFound            = errors.New("runtime resource not found")
+	ErrUnavailable         = errors.New("runtime unavailable")
+	ErrOwnershipMismatch   = errors.New("runtime ownership mismatch")
+	ErrProfileMismatch     = errors.New("runtime profile mismatch")
+	ErrIsolationUnverified = errors.New("runtime isolation unverified")
+)
+
+// Identity is allocated by the supervisor and persisted before creation.
+type Identity struct {
+	SandboxID   string
+	Generation  uint64
+	OperationID string
+	Owner       string
+	Capability  string
+	ProfileID   string
+}
+type Intent struct {
+	Identity Identity
+	Profile  policy.Profile
+}
+type Observation struct {
+	Identity  Identity
+	BackendID string
+	// Profile must reflect enforced configuration, not labels supplied at provision.
+	Profile policy.Profile
+	Ready   bool
+	// IsolationVerified means the adapter checked all fixed isolation invariants.
+	IsolationVerified bool
+}
+
+// Verify checks the expected ownership and immutable profile. An adapter must
+// independently verify all fixed security invariants before reporting Ready.
+func Verify(intent Intent, observed Observation) error {
+	id := intent.Identity
+	if id.SandboxID == "" || id.Generation == 0 || id.OperationID == "" || id.Owner == "" || id.Capability == "" || id.ProfileID == "" || observed.BackendID == "" || id != observed.Identity {
+		return ErrOwnershipMismatch
+	}
+	if intent.Identity.ProfileID != intent.Profile.ID || observed.Profile != intent.Profile {
+		return ErrProfileMismatch
+	}
+	if !observed.IsolationVerified {
+		return ErrIsolationUnverified
+	}
+	return nil
+}
+
+// Backend operations must distinguish absence from uncertain/unavailable
+// state. Create must be idempotent by intent identity; Retire must verify the
+// stable backend ID and identity before deleting, even after a retry.
+type Backend interface {
+	Create(context.Context, Intent) (Observation, error)
+	Inspect(context.Context, Identity) (Observation, error)
+	Retire(context.Context, Intent, Observation) error
+}

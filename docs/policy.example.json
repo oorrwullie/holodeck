@@ -1,0 +1,23 @@
+{
+  "profiles": [
+    {
+      "id": "go-validation-v1",
+      "runtime": "docker",
+      "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "cpu_millicores": 2000,
+      "memory_bytes": 1073741824,
+      "disk_bytes": 4294967296,
+      "pids": 256,
+      "max_execution_seconds": 300,
+      "max_output_bytes": 65536
+    }
+  ],
+  "capabilities": [{"name":"go-validation","profile_id":"go-validation-v1"}],
+  "principals": [
+    {
+      "id":"example-consumer",
+      "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],
+      "grants":[{"capability":"go-validation","actions":["provision","inspect","retire","execute","get_operation","cancel_operation"]}]
+    }
+  ]
+}
