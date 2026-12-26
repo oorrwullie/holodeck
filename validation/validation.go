@@ -10,17 +10,19 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/oorrwullie/holodeck/dependency"
 	"github.com/oorrwullie/holodeck/snapshot"
 )
 
-const Profile = "go-offline-v1"
-const ReportVersion = 2
+const Profile = "go-offline-v2"
+const ReportVersion = 3
 const ToolchainPath = "/usr/local/go/bin"
 const DiagnosticLimit = 2048
 
@@ -35,13 +37,14 @@ type Check struct {
 	Truncated        bool   `json:"truncated"`
 }
 type Report struct {
-	Version      int     `json:"version"`
-	Profile      string  `json:"profile"`
-	Commit       string  `json:"commit"`
-	Tree         string  `json:"tree"`
-	BundleSHA256 string  `json:"bundle_sha256"`
-	Toolchain    string  `json:"toolchain"`
-	Checks       []Check `json:"checks"`
+	Version          int     `json:"version"`
+	Profile          string  `json:"profile"`
+	Commit           string  `json:"commit"`
+	Tree             string  `json:"tree"`
+	BundleSHA256     string  `json:"bundle_sha256"`
+	Toolchain        string  `json:"toolchain"`
+	DependencySHA256 string  `json:"dependency_sha256"`
+	Checks           []Check `json:"checks"`
 }
 
 func (r Report) Passed() bool {
@@ -108,8 +111,8 @@ func runCommand(ctx context.Context, i invocation) result {
 	}
 	return result{code: code, diagnostic: d.buf, digest: hex.EncodeToString(d.hash.Sum(nil)), count: d.count, truncated: d.count > int64(len(d.buf)), err: err}
 }
-func fixedEnv(root string, arm bool) []string {
-	env := []string{"PATH=" + ToolchainPath + ":/usr/bin:/bin", "HOME=" + filepath.Join(root, "home"), "GOPATH=" + filepath.Join(root, "gopath"), "GOCACHE=" + filepath.Join(root, "cache"), "TMPDIR=" + filepath.Join(root, "tmp"), "GOMODCACHE=/opt/holodeck/modcache", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOENV=off", "GOFLAGS=-mod=readonly", "GOWORK=off", "GOVCS=*:off", "GOTELEMETRY=off", "CGO_ENABLED=0"}
+func fixedEnv(root, proxyURL string, arm bool) []string {
+	env := []string{"PATH=" + ToolchainPath + ":/usr/bin:/bin", "HOME=" + filepath.Join(root, "home"), "GOPATH=" + filepath.Join(root, "gopath"), "GOCACHE=" + filepath.Join(root, "cache"), "TMPDIR=" + filepath.Join(root, "tmp"), "GOMODCACHE=" + filepath.Join(root, "modcache"), "GOPROXY=" + proxyURL, "GOSUMDB=off", "GOPRIVATE=", "GONOPROXY=none", "GONOSUMDB=none", "GOTOOLCHAIN=local", "GOENV=off", "GOFLAGS=-mod=readonly -modcacherw", "GOWORK=off", "GOVCS=*:off", "GOTELEMETRY=off", "CGO_ENABLED=0"}
 	if arm {
 		env = append(env, "GOOS=linux", "GOARCH=arm64")
 	}
@@ -119,20 +122,28 @@ func fixedEnv(root string, arm bool) []string {
 // Run verifies a source bundle and invokes only fixed Go commands. It does not
 // resolve dependencies from the network or inherit the supervisor environment.
 func Run(ctx context.Context, in io.Reader, workspace string) (Report, error) {
-	return validate(ctx, in, workspace, runCommand)
+	return validate(ctx, in, workspace, dependency.ImageRoot, runCommand)
 }
-func validate(ctx context.Context, in io.Reader, workspace string, run runner) (Report, error) {
+func validate(ctx context.Context, in io.Reader, workspace, artifact string, run runner) (Report, error) {
 	b, digest, err := snapshot.Decode(in)
 	if err != nil {
 		return Report{}, err
 	}
-	report := Report{Version: ReportVersion, Profile: Profile, Commit: b.Commit, Tree: b.Tree, BundleSHA256: digest}
+	manifest, dependencyDigest, err := dependency.VerifyFor(artifact, b)
+	if err != nil {
+		return Report{}, fmt.Errorf("dependency artifact: %w", err)
+	}
+	proxyURL := (&url.URL{Scheme: "file", Path: filepath.Join(artifact, "proxy")}).String()
+	report := Report{Version: ReportVersion, Profile: Profile, Commit: b.Commit, Tree: b.Tree, BundleSHA256: digest, DependencySHA256: dependencyDigest}
 	// Probe the pinned toolchain outside the source directory.
-	version := run(ctx, invocation{path: ToolchainPath + "/go", args: []string{"version"}, env: fixedEnv(workspace, false), dir: workspace})
+	version := run(ctx, invocation{path: ToolchainPath + "/go", args: []string{"version"}, env: fixedEnv(workspace, proxyURL, false), dir: workspace})
 	if version.err != nil || version.truncated || len(version.diagnostic) > 256 || !strings.HasPrefix(string(version.diagnostic), "go version ") {
 		return report, errors.New("pinned Go toolchain unavailable")
 	}
 	report.Toolchain = strings.TrimSpace(string(version.diagnostic))
+	if release := dependency.ToolchainRelease(report.Toolchain); release == "" || release != dependency.ToolchainRelease(manifest.Toolchain) {
+		return report, errors.New("dependency artifact Go release mismatch")
+	}
 	cases := []struct {
 		name, exe string
 		args      []string
@@ -159,7 +170,7 @@ func validate(ctx context.Context, in io.Reader, workspace string, run runner) (
 			if e != nil {
 				return Check{}, e
 			}
-			for _, d := range []string{"home", "gopath", "cache", "tmp"} {
+			for _, d := range []string{"home", "gopath", "cache", "tmp", "modcache"} {
 				if e = os.Mkdir(filepath.Join(checkRoot, d), 0700); e != nil {
 					return Check{}, e
 				}
@@ -177,7 +188,7 @@ func validate(ctx context.Context, in io.Reader, workspace string, run runner) (
 				}
 			}
 			start := time.Now()
-			r := run(ctx, invocation{path: ToolchainPath + "/" + c.exe, args: args, env: fixedEnv(checkRoot, c.arm), dir: root})
+			r := run(ctx, invocation{path: ToolchainPath + "/" + c.exe, args: args, env: fixedEnv(checkRoot, proxyURL, c.arm), dir: root})
 			status := "failed"
 			if r.code == nil {
 				status = "unavailable"

@@ -14,11 +14,11 @@ import (
 
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 func fixture() (Expectation, Ticket, *v1.Operation, validation.Report) {
-	e := Expectation{Commit: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), BundleSHA256: strings.Repeat("c", 64), Toolchain: "go version go1.27.5 linux/arm64"}
+	e := Expectation{Commit: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), BundleSHA256: strings.Repeat("c", 64), Toolchain: "go version go1.27.5 linux/arm64", DependencySHA256: strings.Repeat("9", 64)}
 	ticket := Ticket{ID: strings.Repeat("d", 32), SandboxID: strings.Repeat("e", 32), Generation: 1}
 	code := int32(0)
 	o := &v1.Operation{Id: ticket.ID, SandboxId: ticket.SandboxID, Generation: ticket.Generation, State: v1.OperationState_OPERATION_STATE_SUCCEEDED, ExitCode: &code}
-	r := validation.Report{Version: validation.ReportVersion, Profile: validation.Profile, Commit: e.Commit, Tree: e.Tree, BundleSHA256: e.BundleSHA256, Toolchain: e.Toolchain}
+	r := validation.Report{Version: validation.ReportVersion, Profile: validation.Profile, Commit: e.Commit, Tree: e.Tree, BundleSHA256: e.BundleSHA256, Toolchain: e.Toolchain, DependencySHA256: e.DependencySHA256}
 	for _, name := range []string{"format", "vet", "test", "build-arm64"} {
 		n := 0
 		var d []byte
@@ -70,6 +70,7 @@ func TestRejectMismatchesAndUncertainty(t *testing.T) {
 		"generation":        func(o *v1.Operation, r *validation.Report) { o.Generation++ },
 		"commit":            func(o *v1.Operation, r *validation.Report) { r.Commit = strings.Repeat("f", 40) },
 		"tree":              func(o *v1.Operation, r *validation.Report) { r.Tree = strings.Repeat("f", 40) },
+		"dependency":        func(o *v1.Operation, r *validation.Report) { r.DependencySHA256 = strings.Repeat("f", 64) },
 		"bundle":            func(o *v1.Operation, r *validation.Report) { r.BundleSHA256 = strings.Repeat("f", 64) },
 		"toolchain":         func(o *v1.Operation, r *validation.Report) { r.Toolchain = "go version different" },
 		"profile":           func(o *v1.Operation, r *validation.Report) { r.Profile = "other" },
@@ -111,7 +112,7 @@ func TestCanonicalEncodingAndTruncation(t *testing.T) {
 	if got, err := Verify(e, ticket, o); err != nil || !got.Passed {
 		t.Fatalf("%+v %v", got, err)
 	}
-	o.Stdout = append([]byte(`{"version":2,`), o.Stdout[1:]...)
+	o.Stdout = append([]byte(`{"version":3,`), o.Stdout[1:]...)
 	if _, err := Verify(e, ticket, o); !errors.Is(err, ErrIncomplete) {
 		t.Fatal(err)
 	}

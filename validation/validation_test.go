@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oorrwullie/holodeck/dependency"
 	"github.com/oorrwullie/holodeck/snapshot"
 )
 
@@ -47,14 +48,28 @@ func fixtureBundle(t *testing.T) []byte {
 	}
 	return data
 }
+func fixtureArtifact(t *testing.T, data []byte) (string, string, string) {
+	t.Helper()
+	b, _, e := snapshot.Decode(bytes.NewReader(data))
+	if e != nil {
+		t.Fatal(e)
+	}
+	root := filepath.Join(t.TempDir(), "artifact")
+	m, d, e := dependency.Build(context.Background(), filepath.Join(runtime.GOROOT(), "bin", "go"), t.TempDir(), root, b)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return root, d, m.Toolchain
+}
 func TestFixedProfileAndFreshSource(t *testing.T) {
 	data := fixtureBundle(t)
+	artifact, digest, wantToolchain := fixtureArtifact(t, data)
 	count := 0
-	r, e := validate(context.Background(), bytes.NewReader(data), t.TempDir(), func(_ context.Context, i invocation) result {
+	r, e := validate(context.Background(), bytes.NewReader(data), t.TempDir(), artifact, func(_ context.Context, i invocation) result {
 		count++
 		n := 0
 		if count == 1 {
-			return result{code: &n, diagnostic: []byte("go version go1.27.5 linux/arm64\n")}
+			return result{code: &n, diagnostic: []byte(wantToolchain + "\n")}
 		}
 		content, e := os.ReadFile(filepath.Join(i.dir, "main.go"))
 		if e != nil || !strings.Contains(string(content), "func Add") {
@@ -63,7 +78,7 @@ func TestFixedProfileAndFreshSource(t *testing.T) {
 		// Simulate a check changing its own copy.
 		os.WriteFile(filepath.Join(i.dir, "main.go"), []byte("dirty"), 0600)
 		env := strings.Join(i.env, "\n")
-		for _, v := range []string{"GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=readonly", "CGO_ENABLED=0", "GOVCS=*:off"} {
+		for _, v := range []string{"GOPROXY=file://", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=readonly", "CGO_ENABLED=0", "GOVCS=*:off"} {
 			if !strings.Contains(env, v) {
 				t.Fatal("missing offline env " + v)
 			}
@@ -78,18 +93,19 @@ func TestFixedProfileAndFreshSource(t *testing.T) {
 		return result{code: &n}
 	})
 	sum := sha256.Sum256(data)
-	if e != nil || !r.Passed() || r.BundleSHA256 != hex.EncodeToString(sum[:]) || count != 5 {
+	if e != nil || !r.Passed() || r.BundleSHA256 != hex.EncodeToString(sum[:]) || r.DependencySHA256 != digest || count != 5 {
 		t.Fatalf("%+v %v", r, e)
 	}
 }
 func TestFormatFailureAndMalformedBundle(t *testing.T) {
 	data := fixtureBundle(t)
+	artifact, _, wantToolchain := fixtureArtifact(t, data)
 	count := 0
-	r, e := validate(context.Background(), bytes.NewReader(data), t.TempDir(), func(_ context.Context, i invocation) result {
+	r, e := validate(context.Background(), bytes.NewReader(data), t.TempDir(), artifact, func(_ context.Context, i invocation) result {
 		count++
 		n := 0
 		if count == 1 {
-			return result{code: &n, diagnostic: []byte("go version fixture")}
+			return result{code: &n, diagnostic: []byte(wantToolchain)}
 		}
 		if count == 2 {
 			return result{code: &n, count: 7, diagnostic: []byte("main.go")}
@@ -99,7 +115,7 @@ func TestFormatFailureAndMalformedBundle(t *testing.T) {
 	if e != nil || r.Passed() || r.Checks[0].Status != "failed" {
 		t.Fatalf("%+v %v", r, e)
 	}
-	if _, e = validate(context.Background(), strings.NewReader("bad"), t.TempDir(), func(context.Context, invocation) result { t.Fatal("ran invalid bundle"); return result{} }); e == nil {
+	if _, e = validate(context.Background(), strings.NewReader("bad"), t.TempDir(), artifact, func(context.Context, invocation) result { t.Fatal("ran invalid bundle"); return result{} }); e == nil {
 		t.Fatal("invalid bundle accepted")
 	}
 }
@@ -120,18 +136,14 @@ func TestLocalRealGoFixture(t *testing.T) {
 		t.Skip("explicit local fixture acceptance")
 	}
 	data := fixtureBundle(t)
+	artifact, _, _ := fixtureArtifact(t, data)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	cache, e := os.UserCacheDir()
 	if e != nil {
 		t.Fatal(e)
 	}
-	modcache := t.TempDir()
-	if e := os.Chmod(modcache, 0555); e != nil {
-		t.Fatal(e)
-	}
-	defer os.Chmod(modcache, 0700)
-	r, e := validate(ctx, bytes.NewReader(data), t.TempDir(), func(ctx context.Context, i invocation) result {
+	r, e := validate(ctx, bytes.NewReader(data), t.TempDir(), artifact, func(ctx context.Context, i invocation) result {
 		i.path = filepath.Join(runtime.GOROOT(), "bin", filepath.Base(i.path))
 		// Use the test host's existing Go build cache for this original test fixture.
 		// Production uses its fixed fresh workspace cache and pinned toolchain path.
@@ -139,13 +151,32 @@ func TestLocalRealGoFixture(t *testing.T) {
 			if strings.HasPrefix(v, "GOCACHE=") {
 				i.env[n] = "GOCACHE=" + filepath.Join(cache, "go-build")
 			}
-			if strings.HasPrefix(v, "GOMODCACHE=") {
-				i.env[n] = "GOMODCACHE=" + modcache
-			}
 		}
 		return runCommand(ctx, i)
 	})
 	if e != nil || !r.Passed() {
 		t.Fatalf("%+v %v", r, e)
+	}
+}
+
+func TestDependencyArtifactMismatchBeforeWorkload(t *testing.T) {
+	data := fixtureBundle(t)
+	artifact, _, _ := fixtureArtifact(t, data)
+	calls := 0
+	_, e := validate(context.Background(), bytes.NewReader(data), t.TempDir(), artifact, func(context.Context, invocation) result {
+		calls++
+		return result{diagnostic: []byte("go version go1.999.0 linux/arm64")}
+	})
+	if e == nil || calls != 1 {
+		t.Fatal("different Go release accepted", calls, e)
+	}
+	manifest := filepath.Join(artifact, "manifest.json")
+	if e = os.WriteFile(manifest, []byte("{}"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	calls = 0
+	_, e = validate(context.Background(), bytes.NewReader(data), t.TempDir(), artifact, func(context.Context, invocation) result { calls++; return result{} })
+	if e == nil || calls != 0 {
+		t.Fatal("invalid artifact reached workload", calls, e)
 	}
 }

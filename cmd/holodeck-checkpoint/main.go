@@ -42,18 +42,18 @@ func readOperation(path string) (*v1.Operation, error) {
 	return &o, nil
 }
 func run(args []string, out io.Writer) (int, error) {
-	if len(args) != 6 {
-		return 2, errors.New("usage: holodeck-checkpoint BUNDLE COMMIT TREE 'go version ...' ACCEPTED_TICKET_JSON TERMINAL_RESULT_JSON")
+	if len(args) != 7 {
+		return 2, errors.New("usage: holodeck-checkpoint BUNDLE COMMIT TREE 'go version ...' DEPENDENCY_SHA256 ACCEPTED_TICKET_JSON TERMINAL_RESULT_JSON")
 	}
 	b, err := readBounded(args[0], snapshot.MaxEncoded)
 	if err != nil {
 		return 2, err
 	}
-	expected, err := checkpoint.InspectBundle(b, args[1], args[2], args[3])
+	expected, err := checkpoint.InspectBundle(b, args[1], args[2], args[3], args[4])
 	if err != nil {
 		return 2, err
 	}
-	accepted, err := readOperation(args[4])
+	accepted, err := readOperation(args[5])
 	if err != nil {
 		return 2, err
 	}
@@ -61,7 +61,7 @@ func run(args []string, out io.Writer) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	terminal, err := readOperation(args[5])
+	terminal, err := readOperation(args[6])
 	if err != nil {
 		return 2, err
 	}

@@ -23,9 +23,9 @@ The fixed profile creates a fresh private source copy and scratch/cache/home per
 - `go test -count=1 ./...`
 - `GOOS=linux GOARCH=arm64 go build ./...`
 
-CGO is disabled. No inherited host environment, shell interpolation, caller-specified packages/flags, workspace overrides or runtime downloads. Dependency resolution is offline (`GOPROXY=off`, `GOSUMDB=off`, `GOVCS=*:off`, local toolchain); a reviewed preloaded read-only module cache at `/opt/holodeck/modcache` is required for external modules not otherwise available. The base sample does not populate a dependency cache. Missing dependencies fail rather than silently enabling network access. Vendor/dependency acquisition, toolchain/cache provenance, race testing and larger repository transport remain separate work.
+CGO is disabled. No inherited host environment, shell interpolation, caller-specified packages/flags, workspace overrides or runtime downloads. Dependency resolution is offline (`GOPROXY=file:///opt/holodeck/dependencies/proxy`, `GOSUMDB=off`, `GOVCS=*:off`, local toolchain); the [sealed dependency artifact](dependencies.md) is reviewed and baked into the read-only image, with a fresh writable module cache per check. Missing dependencies fail rather than enabling network access. Vendor/multi-module support, race testing and larger repository transport remain separate work.
 
-Each check returns status, exit code when observed, duration, bounded combined diagnostic prefix (2 KiB raw per check, base64 in JSON report v2), original byte count, truncation and SHA-256 of all diagnostic bytes. Report includes exact commit/tree, bundle digest and observed toolchain. Consumer must correlate with expected identity/profile and reject uncertainty/truncated whole reports. No check result overrides the supervisor's terminal state or cleanup verification. These checks execute repository-controlled code inside one sandbox: fresh copies prevent normal mutations leaking across checks, but malicious code can interfere with other same-UID processes or falsify test semantics. This is checkpoint evidence, not independent proof of arbitrary adversarial code correctness. Whole-container deletion is the containment boundary.
+Each check returns status, exit code when observed, duration, bounded combined diagnostic prefix (2 KiB raw per check, base64 in JSON report v3), original byte count, truncation and SHA-256 of all diagnostic bytes. Report includes exact commit/tree, bundle digest, sealed dependency manifest digest and observed toolchain. Consumer must correlate with expected identity/profile and reject uncertainty/truncated whole reports. No check result overrides the supervisor's terminal state or cleanup verification. These checks execute repository-controlled code inside one sandbox: fresh copies prevent normal mutations leaking across checks, but malicious code can interfere with other same-UID processes or falsify test semantics. This is checkpoint evidence, not independent proof of arbitrary adversarial code correctness. Whole-container deletion is the containment boundary.
 
 ## Staging after host acceptance
 
@@ -37,7 +37,7 @@ go build -trimpath -o dist/holodeck-snapshot ./cmd/holodeck-snapshot
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/holodeck-go-validate ./cmd/holodeck-go-validate
 ```
 
-On the dedicated ARM64 rootless Docker host, use an administrator-reviewed and preloaded Go base image pinned by digest (no secrets, no declared volumes, `/bin/sleep` supports infinity). Review the build context; do not copy source or credentials into the image. The following illustrative build is not a deployment authorization:
+On the dedicated ARM64 rootless Docker host, use an administrator-reviewed and preloaded Go base image pinned by digest (no secrets, no declared volumes, `/bin/sleep` supports infinity). Stage the reviewed sealed artifact at `dist/deps/` as described in [dependencies](dependencies.md). Review the build context; do not copy source or credentials into the image. The following illustrative build is not a deployment authorization:
 
 ```sh
 docker --host "unix://${XDG_RUNTIME_DIR}/docker.sock" build --network none --pull=false \
@@ -69,13 +69,13 @@ Automated tests exercise real Git SHA-1/SHA-256 repositories, dirty/untracked ex
 ## Consumer-side evidence verification
 
 The public `checkpoint` package turns an independently reviewed commit/tree,
-exact bounded source bundle and pinned full toolchain version into an immutable
+exact bounded source bundle, pinned full toolchain version and independently selected dependency manifest digest into an immutable
 fixed-argv request and expected identity via `checkpoint.Prepare`. Persist the
 request/job before submission; persist the authenticated ticket with
 `checkpoint.Bind`. After polling, `checkpoint.Verify` correlates operation ID,
 sandbox ID and generation, requires normal terminal cleanup-confirmed state,
 rejects incomplete or noncanonical JSON, validates report version, expected
-source and toolchain, exact ordered four-check outcomes and diagnostic bounds.
+source, dependency artifact and toolchain, exact ordered four-check outcomes and diagnostic bounds.
 For complete diagnostic prefixes, it independently rehashes the raw bytes.
 Truncated diagnostic hashes are retained as reported evidence, not independently
 verified full content; an entirely truncated operation result is rejected.
@@ -84,8 +84,8 @@ Use `Evidence.Passed` only when Verify succeeds. A normal complete failed
 checkpoint can produce usable diagnostic evidence with Passed false. Timeout,
 cancellation, uncertain cleanup, mismatched identity, unknown fields, duplicate
 fields and missing results fail closed. A successful RPC is not a successful
-checkpoint. Report v2 preserves raw diagnostic bytes as base64 rather than
-lossy UTF-8 replacement. Earlier experimental v1 reports must be revalidated
+checkpoint. Report v3 preserves raw diagnostic bytes as base64 rather than
+lossy UTF-8 replacement. Earlier experimental v1/v2 reports must be revalidated
 as fresh explicitly authorized jobs, not silently upgraded.
 
 For human or CLI-driven testing, save the authenticated submit ticket and
@@ -93,12 +93,11 @@ terminal operation JSON. The offline verifier does not connect to the server:
 
 ```sh
 holodeck-checkpoint checkpoint.gz EXPECTED_COMMIT EXPECTED_TREE \
-  'go version go1.27.5 linux/arm64' ticket.json terminal.json
+  'go version go1.27.5 linux/arm64' EXPECTED_DEPENDENCY_SHA256 ticket.json terminal.json
 ```
 
 Exit 0 means verified passing evidence; exit 1 means verified failing evidence;
 exit 2 indicates incomplete, invalid or uncertain evidence. This verifies
 correlation/consistency of authenticated Holodeck results, not signatures on
 local JSON files or truthfulness of malicious repository-controlled tests.
-Transport results must come from the trusted authenticated server. Toolchain
-expectation comes from the reviewed image, never from the result itself.
+Transport results must come from the trusted authenticated server. Toolchain and dependency digest expectations come from the reviewed image/artifact record, never from the result itself.
