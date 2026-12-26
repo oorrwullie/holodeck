@@ -16,7 +16,7 @@ type executionFake struct {
 	run func(context.Context) (runtime.ExecutionResult, error)
 }
 
-func (f *executionFake) Execute(ctx context.Context, _ runtime.Intent, _ runtime.Observation, _ []string) (runtime.ExecutionResult, error) {
+func (f *executionFake) Execute(ctx context.Context, _ runtime.Intent, _ runtime.Observation, _ []string, _ []byte) (runtime.ExecutionResult, error) {
 	return f.run(ctx)
 }
 func executionFixture(t *testing.T, run func(context.Context) (runtime.ExecutionResult, error)) (*Service, *Ledger, *fake, Record) {
@@ -172,7 +172,7 @@ func TestExecutionValidationAndTimeout(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if _, e := s.Execute(context.Background(), "agent-one", r.Intent.Identity.SandboxID, 1, "one", []string{"true"}, []byte("stdin")); !errors.Is(e, ErrInvalid) {
+	if _, e := s.Execute(context.Background(), "agent-one", r.Intent.Identity.SandboxID, 1, "one", []string{"true"}, make([]byte, runtime.MaxInputBytes+1)); !errors.Is(e, ErrInvalid) {
 		t.Fatal(e)
 	}
 	// Exercise deadline semantics without waiting for a full production profile.
@@ -191,9 +191,27 @@ func TestExecutionValidationAndTimeout(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.workers.Add(1)
-	s.runExecution(ctx, c, r, o, obs, f, []string{"true"})
+	s.runExecution(ctx, c, r, o, obs, f, []string{"true"}, nil)
 	done := await(t, s, o.ID)
 	if done.State != TimedOut {
+		t.Fatalf("%+v", done)
+	}
+}
+func TestInputIdempotency(t *testing.T) {
+	s, _, _, r := executionFixture(t, func(ctx context.Context) (runtime.ExecutionResult, error) { return runtime.ExecutionResult{}, nil })
+	id := r.Intent.Identity.SandboxID
+	first, e := s.Execute(context.Background(), "agent-one", id, 1, "input", []string{"true"}, []byte("first"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	again, e := s.Execute(context.Background(), "agent-one", id, 1, "input", []string{"true"}, []byte("first"))
+	if e != nil || again.ID != first.ID {
+		t.Fatalf("%+v %v", again, e)
+	}
+	if _, e = s.Execute(context.Background(), "agent-one", id, 1, "input", []string{"true"}, []byte("second")); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if done := await(t, s, first.ID); done.State != Succeeded {
 		t.Fatalf("%+v", done)
 	}
 }

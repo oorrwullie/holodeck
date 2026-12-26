@@ -37,7 +37,10 @@ func (b *Backend) execInspect(ctx context.Context, id, container string) (execIn
 	}
 	return info, nil
 }
-func (b *Backend) Execute(ctx context.Context, i runtime.Intent, obs runtime.Observation, argv []string) (runtime.ExecutionResult, error) {
+func (b *Backend) Execute(ctx context.Context, i runtime.Intent, obs runtime.Observation, argv []string, stdin []byte) (runtime.ExecutionResult, error) {
+	if len(stdin) > runtime.MaxInputBytes {
+		return runtime.ExecutionResult{}, runtime.ErrProfileMismatch
+	}
 	if err := runtime.Verify(i, obs); err != nil {
 		return runtime.ExecutionResult{}, err
 	}
@@ -54,7 +57,7 @@ func (b *Backend) Execute(ctx context.Context, i runtime.Intent, obs runtime.Obs
 	var created struct {
 		ID string `json:"Id"`
 	}
-	config := execConfig{Cmd: argv, User: "10001:10001", WorkingDir: "/workspace", AttachStdout: true, AttachStderr: true}
+	config := execConfig{Cmd: argv, User: "10001:10001", WorkingDir: "/workspace", AttachStdout: true, AttachStderr: true, AttachStdin: len(stdin) > 0}
 	if err = b.call(ctx, http.MethodPost, "/containers/"+obs.BackendID+"/exec", config, &created); err != nil {
 		return runtime.ExecutionResult{}, err
 	}
@@ -74,7 +77,12 @@ func (b *Backend) Execute(ctx context.Context, i runtime.Intent, obs runtime.Obs
 	if !current.Ready || current.BackendID != obs.BackendID {
 		return runtime.ExecutionResult{}, runtime.ErrIsolationUnverified
 	}
-	result, err := b.startExec(ctx, created.ID, int(i.Profile.MaxOutputBytes))
+	var result runtime.ExecutionResult
+	if len(stdin) > 0 {
+		result, err = b.startExecInput(ctx, created.ID, int(i.Profile.MaxOutputBytes), stdin)
+	} else {
+		result, err = b.startExec(ctx, created.ID, int(i.Profile.MaxOutputBytes))
+	}
 	if err != nil {
 		return result, err
 	}

@@ -1,9 +1,11 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +37,8 @@ type fixture struct {
 	execStarted   bool
 	execMismatch  bool
 	execMalformed bool
+	execInput     []byte
+	execInputMode string
 }
 
 func newFixture() *fixture {
@@ -68,6 +72,36 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(execInfo{ID: execID, ContainerID: container, ExitCode: exit})
 	case path == "/exec/"+execID+"/start" && r.Method == "POST":
 		f.execStarted = true
+		if f.execBody.AttachStdin {
+			if f.execInputMode == "reject" {
+				w.WriteHeader(200)
+				return
+			}
+			if r.Header.Get("Upgrade") != "tcp" {
+				w.WriteHeader(400)
+				return
+			}
+			io.Copy(io.Discard, r.Body)
+			conn, rw, e := w.(http.Hijacker).Hijack()
+			if e != nil {
+				return
+			}
+			defer conn.Close()
+			rw.WriteString("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+			rw.Write(frame(1, "before"))
+			rw.Flush()
+			if f.execInputMode == "stall" {
+				<-time.After(200 * time.Millisecond)
+				return
+			}
+			f.execInput, e = io.ReadAll(rw)
+			if e != nil {
+				return
+			}
+			rw.Write(frame(2, string(bytes.ToUpper(f.execInput))))
+			rw.Flush()
+			return
+		}
 		if f.execMalformed {
 			w.Write([]byte{1, 0, 0})
 			return
@@ -282,7 +316,7 @@ func fixtureBackend(t *testing.T, f *fixture) (*Backend, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &Backend{client: &http.Client{Transport: rewriteTransport{u, srv.Client().Transport}, Timeout: time.Second}}
+	b := &Backend{dial: func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "tcp", u.Host) }, client: &http.Client{Transport: rewriteTransport{u, srv.Client().Transport}, Timeout: time.Second}}
 	if err = b.preflight(context.Background()); err != nil {
 		return nil, err
 	}

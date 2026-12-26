@@ -29,7 +29,10 @@ var idPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var backendPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var errConflict = errors.New("docker conflict")
 
-type Backend struct{ client *http.Client }
+type Backend struct {
+	client *http.Client
+	dial   func(context.Context) (net.Conn, error)
+}
 
 // Open connects only to a locally configured Unix socket, never DOCKER_HOST.
 func Open(ctx context.Context, socket string) (*Backend, error) {
@@ -40,10 +43,9 @@ func Open(ctx context.Context, socket string) (*Backend, error) {
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
 		return nil, runtime.ErrUnavailable
 	}
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}, DisableCompression: true}
-	b := &Backend{client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	dial := func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", socket) }
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableCompression: true}
+	b := &Backend{dial: dial, client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if err := b.preflight(ctx); err != nil {
 		b.Close()
 		return nil, err

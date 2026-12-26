@@ -1,0 +1,9 @@
+# Build from the dist directory using the prebuilt native Linux probe binary.
+# No external image or dependency download is needed.
+FROM scratch
+COPY holodeck-probe /holodeck-probe
+COPY holodeck-probe /bin/sleep
+WORKDIR /workspace
+USER 10001:10001
+ENTRYPOINT ["/bin/sleep"]
+CMD ["infinity"]

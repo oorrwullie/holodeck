@@ -36,7 +36,7 @@ func TestExecProtocol(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			res, e := b.Execute(ctx, i, obs, []string{"echo", "literal ; argument"})
+			res, e := b.Execute(ctx, i, obs, []string{"echo", "literal ; argument"}, nil)
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			if mode == "valid" {

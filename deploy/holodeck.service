@@ -1,0 +1,18 @@
+[Unit]
+Description=Holodeck isolated sandbox supervisor (rootless)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=simple
+UMask=0077
+NoNewPrivileges=yes
+Environment=HOLODECK_LISTEN=127.0.0.1:9443
+Environment=HOLODECK_EXECUTION=
+ExecStart=%h/.local/bin/holodeckd -listen ${HOLODECK_LISTEN} -policy %h/.config/holodeck/policy.json -tls-cert %h/.config/holodeck/server.crt -tls-key %h/.config/holodeck/server.key -client-ca %h/.config/holodeck/client-ca.crt -docker-socket %t/docker.sock -state %h/.local/state/holodeck/ledger.db $HOLODECK_EXECUTION
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

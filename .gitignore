@@ -3,3 +3,6 @@
 *.key
 *.pem
 *.crt
+
+/dist/
+__pycache__/
