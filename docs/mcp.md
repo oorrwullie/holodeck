@@ -39,7 +39,9 @@ requests are rejected. Keep TLS end-to-end; no reverse-proxy identity
 headers, plaintext or public ingress. The bridge has one fixed upstream
 principal; deploy separate processes and keys for different principals.
 Rotating client certificates requires coordinated pin replacement.
-This is not a public OAuth connector or a configured ChatGPT Sites bridge.
+This is not a public OAuth connector. For an owner-private ChatGPT Site
+using server-side signed HTTPS instead of client certificates, see the
+[separate optional Site adapter](chatgpt-site.md).
 
 ## Agent workflow
 
