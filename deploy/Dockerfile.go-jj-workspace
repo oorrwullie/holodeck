@@ -1,0 +1,16 @@
+# Administrator supplies an already reviewed architecture-specific Go image.
+# The image must contain /bin/sleep (finite seconds), /bin/sh, git and Go.
+# Build with --network none --pull=false and pin the resulting image ID.
+ARG GO_BASE
+FROM ${GO_BASE}
+USER 0:0
+COPY jj /usr/local/bin/jj
+RUN chmod 0555 /usr/local/bin/jj && test "$(jj --version)" = 'jj 0.48.0'
+COPY holodeck-workspace /holodeck-workspace
+COPY deps/ /opt/holodeck/dependencies/
+RUN chmod -R a+rX,a-w /opt/holodeck/dependencies
+USER 10001:10001
+ENV HOME=/workspace TMPDIR=/workspace GOCACHE=/workspace/.cache/go-build GOMODCACHE=/workspace/.cache/go-mod GOPROXY=file:///opt/holodeck/dependencies/proxy GONOPROXY=none GONOSUMDB=none GOPRIVATE="" GOSUMDB=off GOTOOLCHAIN=local GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GOVCS=*:off GOWORK=off GOENV=off GOTELEMETRY=off CGO_ENABLED=0 GOFLAGS="-mod=readonly -modcacherw"
+WORKDIR /workspace
+ENTRYPOINT ["/bin/sleep"]
+CMD ["infinity"]
