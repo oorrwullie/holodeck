@@ -23,7 +23,7 @@ holodeck wait TICKET
 holodeck retire SANDBOX 1 retire-session-001
 ```
 
-Wait for each previous ticket to complete before submitting the next. Commands run inside the sandbox, not on the supervisor. Input remains 512 KiB; output remains profile-bounded (64 KiB absolute). Chunked file transfer, dependency staging, credential isolation for external Git access, workspace export and MCP adapter are separate workbench slices. Do not place production credentials in the runtime. Independent validation uses a separate disposable capability and the checkpoint evidence contract, not a result from this workspace.
+Wait for each previous ticket to complete before submitting the next. Commands run inside the sandbox, not on the supervisor. Input remains 512 KiB; output remains profile-bounded (64 KiB absolute). See [workspace file transfer and checkpoint export](workspace-transfer.md) for bounded chunked transfers and durable export. Dependency staging, credential isolation for external Git access and MCP remain separate workbench slices. Do not place production credentials in the runtime. Independent validation uses a separate disposable capability and the checkpoint evidence contract, not a result from this workspace.
 
 ## Acceptance
 

@@ -1,0 +1,20 @@
+{
+  "profiles": [{
+    "id": "go-workspace-v1",
+    "runtime": "docker",
+    "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "cpu_millicores": 1000,
+    "memory_bytes": 1073741824,
+    "disk_bytes": 402653184,
+    "pids": 128,
+    "max_execution_seconds": 300,
+    "max_output_bytes": 65536,
+    "workspace_ttl_seconds": 14400
+  }],
+  "capabilities": [{"name":"go-workspace","profile_id":"go-workspace-v1"}],
+  "principals": [{
+    "id":"development-agent",
+    "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],
+    "grants":[{"capability":"go-workspace","actions":["provision","inspect","retire","execute","get_operation","cancel_operation"]}]
+  }]
+}

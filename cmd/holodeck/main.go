@@ -5,18 +5,21 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
 	v1 "github.com/oorrwullie/holodeck/api/holodeck/v1"
 	"github.com/oorrwullie/holodeck/client"
+	"github.com/oorrwullie/holodeck/transfer"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -30,15 +33,23 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	ca := flags.String("ca", "", "trusted server CA PEM")
 	timeout := flags.Duration("timeout", 30*time.Second, "local RPC/wait budget (does not alter runtime limits)")
 	stdin := flags.Bool("stdin", false, "read bounded input for submit or run-workspace")
+	executable := flags.Bool("executable", false, "upload executable file instead of regular file")
+	outputPath := flags.String("output", "", "atomically save verified download or checkpoint instead of writing stdout")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	rest := flags.Args()
 	if len(rest) == 0 || *cert == "" || *key == "" || *ca == "" || *timeout <= 0 {
-		return errors.New("usage: holodeck [TLS flags] capabilities | open-workspace SESSION CAPABILITY | run-workspace SANDBOX GENERATION STEP ARGV... | submit JOB CAPABILITY ARGV... | get ID | wait ID | cancel ID | inspect SANDBOX | retire SANDBOX GENERATION KEY")
+		return errors.New("usage: holodeck [TLS flags] capabilities | open-workspace SESSION CAPABILITY | run-workspace SANDBOX GENERATION STEP ARGV... | upload SANDBOX GENERATION JOB REMOTE_PATH | list SANDBOX GENERATION JOB REMOTE_DIRECTORY | download SANDBOX GENERATION JOB REMOTE_PATH | export-checkpoint SANDBOX GENERATION JOB REPO COMMIT TREE REMOTE_DESTINATION | submit JOB CAPABILITY ARGV... | get ID | wait ID | cancel ID | inspect SANDBOX | retire SANDBOX GENERATION KEY")
 	}
 	if *stdin && rest[0] != "submit" && rest[0] != "run-workspace" {
 		return errors.New("-stdin only applies to submit or run-workspace")
+	}
+	if *executable && rest[0] != "upload" {
+		return client.ErrInvalid
+	}
+	if *outputPath != "" && rest[0] != "download" && rest[0] != "export-checkpoint" {
+		return client.ErrInvalid
 	}
 	pair, err := tls.LoadX509KeyPair(*cert, *key)
 	if err != nil {
@@ -93,6 +104,56 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			}
 		}
 		result, err = c.RunWorkspace(ctx, rest[1], generation, rest[3], rest[4:], data)
+	case "upload", "download", "export-checkpoint", "list":
+		if (rest[0] == "export-checkpoint" && len(rest) != 8) || (rest[0] != "export-checkpoint" && len(rest) != 5) {
+			return client.ErrInvalid
+		}
+		generation, e := strconv.ParseUint(rest[2], 10, 64)
+		if e != nil || generation == 0 {
+			return client.ErrInvalid
+		}
+		t := client.Transfer{SandboxID: rest[1], Generation: generation, JobID: rest[3]}
+		switch rest[0] {
+		case "upload":
+			data, e := io.ReadAll(io.LimitReader(in, transfer.MaxFile+1))
+			if e != nil {
+				return e
+			}
+			if len(data) > transfer.MaxFile {
+				return client.ErrInvalid
+			}
+			f, e := c.Upload(ctx, t, rest[4], data, *executable)
+			if e != nil {
+				return e
+			}
+			return json.NewEncoder(out).Encode(f)
+		case "list":
+			entries, e := c.List(ctx, t, rest[4])
+			if e != nil {
+				return e
+			}
+			return json.NewEncoder(out).Encode(entries)
+		case "download":
+			meta, data, e := c.Download(ctx, t, rest[4])
+			if e != nil {
+				return e
+			}
+			if *outputPath != "" {
+				return saveVerified(*outputPath, data, meta.Executable)
+			}
+			_, e = out.Write(data)
+			return e
+		case "export-checkpoint":
+			data, e := c.ExportCheckpoint(ctx, t, rest[4], rest[5], rest[6], rest[7])
+			if e != nil {
+				return e
+			}
+			if *outputPath != "" {
+				return saveVerified(*outputPath, data, false)
+			}
+			_, e = out.Write(data)
+			return e
+		}
 	case "submit":
 		if len(rest) < 4 {
 			return client.ErrInvalid
@@ -159,4 +220,41 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// saveVerified is only used on the calling machine, after all remote bytes
+// have been validated. Preserve an existing destination until atomic rename.
+func saveVerified(destination string, data []byte, executable bool) error {
+	dir := filepath.Dir(destination)
+	f, e := os.CreateTemp(dir, ".holodeck-save-*")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	if executable {
+		if e = f.Chmod(0700); e != nil {
+			f.Close()
+			return e
+		}
+	}
+	if _, e = f.Write(data); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	if e = os.Rename(f.Name(), destination); e != nil {
+		return e
+	}
+	d, e := os.Open(dir)
+	if e != nil {
+		return e
+	}
+	defer d.Close()
+	return d.Sync()
 }
