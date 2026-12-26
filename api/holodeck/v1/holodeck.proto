@@ -31,6 +31,7 @@ message GetCapabilitiesResponse {
   // Configured grants, not an assertion that a runtime is ready.
   repeated Capability capabilities = 1;
   bool execution_ready = 2;
+  bool lifecycle_ready = 3;
 }
 message Capability {
   string name = 1;

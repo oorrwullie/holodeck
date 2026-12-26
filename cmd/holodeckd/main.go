@@ -18,8 +18,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oorrwullie/holodeck/internal/lifecycle"
 	"github.com/oorrwullie/holodeck/internal/policy"
 	"github.com/oorrwullie/holodeck/internal/rpcserver"
+	"github.com/oorrwullie/holodeck/internal/runtime"
+	"github.com/oorrwullie/holodeck/internal/runtime/docker"
 )
 
 const maxConfigBytes = 1 << 20
@@ -108,7 +111,12 @@ func run() error {
 	certPath := flag.String("tls-cert", "", "server TLS certificate")
 	keyPath := flag.String("tls-key", "", "server TLS private key")
 	caPath := flag.String("client-ca", "", "trusted client CA PEM")
+	socket := flag.String("docker-socket", "", "dedicated rootless Docker Unix socket")
+	state := flag.String("state", "", "absolute supervisor ledger path in private directory")
 	flag.Parse()
+	if (*socket == "") != (*state == "") {
+		return errors.New("docker-socket and state must be configured together")
+	}
 	if *path == "" || *certPath == "" || *keyPath == "" || *caPath == "" || *address == "" {
 		return errors.New("listen, policy, tls-cert, tls-key and client-ca are required")
 	}
@@ -128,7 +136,29 @@ func run() error {
 	if !pool.AppendCertsFromPEM(ca) {
 		return errors.New("invalid client CA")
 	}
-	server, err := rpcserver.New(p, certificate, pool)
+	var l *lifecycle.Service
+	if *socket != "" {
+		startup, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		ledger, err := lifecycle.Open(*state)
+		if err != nil {
+			return err
+		}
+		defer ledger.Close()
+		backend, err := docker.Open(startup, *socket)
+		if err != nil {
+			return err
+		}
+		defer backend.Close()
+		l, err = lifecycle.New(ledger, p, map[string]runtime.Backend{"docker": backend})
+		if err != nil {
+			return err
+		}
+		if err = l.Recover(startup); err != nil {
+			return fmt.Errorf("sandbox recovery failed: %w", err)
+		}
+	}
+	server, err := rpcserver.NewWithLifecycle(p, certificate, pool, l)
 	if err != nil {
 		return err
 	}
@@ -149,7 +179,7 @@ func run() error {
 			server.Stop()
 		}
 	}()
-	log.Printf("Holodeck discovery listening on %s (execution not enabled)", listener.Addr())
+	log.Printf("Holodeck listening on %s (lifecycle enabled: %t; execution not enabled)", listener.Addr(), l != nil)
 	return server.Serve(listener)
 }
 func main() {
