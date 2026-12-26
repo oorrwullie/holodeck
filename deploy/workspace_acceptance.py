@@ -42,7 +42,7 @@ def main():
         return w
 
     def run(w, step, mode, data=None, expect_failure=False):
-        return call("run-workspace", w["id"], w["generation"], session + step,
+        return call("run-workspace", w["id"], str(w["generation"]), session + step,
                     "/holodeck-probe", mode, data=data, expect_failure=expect_failure)
 
     def finish(ticket, expected):
@@ -65,7 +65,7 @@ def main():
     if run(w, "-write", "workspace-write", data=payload)["id"] != first["id"]:
         raise RuntimeError("historical command not recovered")
     run(w, "-write", "workspace-write", data=b"changed", expect_failure=True)
-    retired = call("retire", w["id"], w["generation"], session + "-retire")
+    retired = call("retire", w["id"], str(w["generation"]), session + "-retire")
     if retired["state"] != "SANDBOX_STATE_RETIRED":
         raise RuntimeError("retirement unconfirmed")
     if run(w, "-write", "workspace-write", data=payload)["id"] != first["id"]:
