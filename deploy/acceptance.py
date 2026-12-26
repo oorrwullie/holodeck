@@ -61,7 +61,7 @@ def main():
         raise RuntimeError("probe failed or evidence truncated")
     proof = json.loads(base64.b64decode(done["stdout"]))
     requirements = ("NoNewPrivs", "Seccomp", "NoCapabilities", "LoopbackOnly", "RootReadOnly",
-                    "WorkspaceWritable", "NoDockerSocket")
+                    "WorkspaceWritable", "WorkspaceExecutable", "TmpNoExec", "NoDockerSocket")
     if not all(proof.get(field) is True for field in requirements):
         raise RuntimeError("isolation evidence failed")
     quota, period = map(int, proof["CPU"].split())

@@ -208,6 +208,9 @@ func TestLifecycleOverUnixSocket(t *testing.T) {
 	if !h.ReadonlyRootfs || h.Privileged || h.NetworkMode != "none" || h.MemorySwap != h.Memory || h.NanoCpus != 1000000000 || h.PidsLimit != 64 || len(h.Binds) != 0 || h.LogConfig.Type != "none" || len(h.Tmpfs) != 2 {
 		t.Fatalf("unsafe create: %+v", h)
 	}
+	if h.Tmpfs["/workspace"] != "rw,nosuid,nodev,exec,size=1048576000,uid=10001,gid=10001,mode=0700" || h.Tmpfs["/tmp"] != "rw,nosuid,nodev,noexec,size=16777216,mode=1777" {
+		t.Fatalf("unexpected tmpfs execution policy: %v", h.Tmpfs)
+	}
 	o, err = b.Start(ctx, i, o)
 	if err != nil || !o.Ready {
 		t.Fatalf("%+v %v", o, err)

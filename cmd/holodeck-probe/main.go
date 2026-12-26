@@ -22,6 +22,7 @@ const maxInput = 512 << 10
 type evidence struct {
 	UID, GID                                                                                           int
 	NoNewPrivs, Seccomp, NoCapabilities, LoopbackOnly, RootReadOnly, WorkspaceWritable, NoDockerSocket bool
+	WorkspaceExecutable, TmpNoExec bool
 	CPU, Memory, Swap, PIDs                                                                            string
 	InputSHA256                                                                                        string
 	InputBytes                                                                                         int
@@ -67,6 +68,15 @@ func check(input io.Reader) (evidence, error) {
 	}
 	for _, line := range strings.Split(read("/proc/self/mountinfo"), "\n") {
 		fields := strings.Fields(line)
+		if len(fields) > 5 {
+			options := "," + fields[5] + ","
+			switch fields[4] {
+			case "/workspace":
+				e.WorkspaceExecutable = !strings.Contains(options, ",noexec,")
+			case "/tmp":
+				e.TmpNoExec = strings.Contains(options, ",noexec,")
+			}
+		}
 		if len(fields) > 5 && fields[4] == "/" {
 			for _, opt := range strings.Split(fields[5], ",") {
 				if opt == "ro" {
@@ -105,7 +115,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		if err = json.NewEncoder(out).Encode(e); err != nil {
 			return err
 		}
-		if e.UID != 10001 || e.GID != 10001 || !e.NoNewPrivs || !e.Seccomp || !e.NoCapabilities || !e.LoopbackOnly || !e.RootReadOnly || !e.WorkspaceWritable || !e.NoDockerSocket {
+		if e.UID != 10001 || e.GID != 10001 || !e.NoNewPrivs || !e.Seccomp || !e.NoCapabilities || !e.LoopbackOnly || !e.RootReadOnly || !e.WorkspaceWritable || !e.WorkspaceExecutable || !e.TmpNoExec || !e.NoDockerSocket {
 			return errors.New("isolation checks failed")
 		}
 		for _, value := range []string{e.CPU, e.Memory, e.PIDs} {
