@@ -1,0 +1,739 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Begin an upload up to 8 MiB. Poll begin, then each chunk, then commit; stable upload ID and exact inputs.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "type": "boolean"
+        },
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Expected SHA-256 of complete file",
+          "type": "string"
+        },
+        "size": {
+          "description": "Exact total file size, 0 through 8388608 bytes",
+          "type": "integer"
+        },
+        "upload_id": {
+          "description": "Stable upload identity, reused for begin, chunks and commit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "upload_id",
+        "path",
+        "size",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_begin_upload"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Explicitly cancel an owned ticket. Cancellation can destroy the entire workspace.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_cancel"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Discover the authenticated principal's granted capabilities and readiness.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "holodeck_capabilities"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Capture an exact committed Git snapshot to a workspace file; poll then download and verify source independently.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "Expected full commit ID",
+          "type": "string"
+        },
+        "destination": {
+          "description": "Workspace-relative output path",
+          "type": "string"
+        },
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repository": {
+          "description": "Workspace-relative Git repository directory",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "step_id": {
+          "description": "Stable unique step identity; repeat unchanged after ambiguous response",
+          "type": "string"
+        },
+        "tree": {
+          "description": "Expected full tree ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "step_id",
+        "repository",
+        "commit",
+        "tree",
+        "destination"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_capture_checkpoint"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Verify and atomically commit all staged chunks; returns ticket; same upload ID on retry.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "upload_id": {
+          "description": "Stable upload identity, reused for begin, chunks and commit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "upload_id"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_commit_upload"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Submit file size and SHA-256 calculation; poll ticket for metadata.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Workspace-relative regular file path",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "step_id": {
+          "description": "Stable unique step identity; repeat unchanged after ambiguous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "step_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_file_stat"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Inspect an owned sandbox without changing it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "sandbox_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_inspect"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "List up to 128 workspace directory entries. Uses a durable command ticket internally.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job_id": {
+          "description": "Stable file operation identity; retry exact same inputs",
+          "type": "string"
+        },
+        "path": {
+          "description": "Workspace-relative path; dot allowed only for listing",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "job_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_list_files"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Open or recover a durable session using a granted fixed workspace capability.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "description": "Granted workspace capability name from discovery",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Stable project session identity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "capability"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_open_workspace"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Poll an owned operation. Request output only when needed; stdout/stderr are UTF-8 or base64.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "include_output": {
+          "description": "Include full bounded stdout and stderr only when needed",
+          "type": "boolean"
+        },
+        "operation_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_poll"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Submit bounded file range read. Verify full assembled SHA-256 against stat; no partial file is trusted.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "length": {
+          "description": "Number of bytes, 1 through 65536",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Zero-based byte offset",
+          "type": "integer"
+        },
+        "path": {
+          "description": "Workspace-relative regular file path",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "step_id": {
+          "description": "Stable unique step identity; repeat unchanged after ambiguous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "step_id",
+        "path",
+        "offset",
+        "length"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_read_chunk"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Read and verify a small complete file, up to 64 KiB. For larger files use stat and chunk tools.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job_id": {
+          "description": "Stable file operation identity; retry exact same inputs",
+          "type": "string"
+        },
+        "path": {
+          "description": "Workspace-relative path; dot allowed only for listing",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "job_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_read_file"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Explicitly retire an owned sandbox and its workspace files.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job_id": {
+          "description": "Stable retirement identity",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "job_id"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_retire"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Execute one noninteractive workspace command; returns an async ticket.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "description": "Structured command argv inside the workspace",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "stdin_base64": {
+          "description": "Optional canonical base64 input up to 512 KiB",
+          "type": "string"
+        },
+        "step_id": {
+          "description": "Stable unique step identity; repeat unchanged after ambiguous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "step_id",
+        "argv"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_run"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Submit disposable command and return its asynchronous ticket. Retry identical job after ambiguity.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "description": "Structured command argv inside the sandbox, never a host command",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "capability": {
+          "description": "Granted disposable capability name",
+          "type": "string"
+        },
+        "job_id": {
+          "description": "Stable job ID; retry exact same arguments",
+          "type": "string"
+        },
+        "stdin_base64": {
+          "description": "Optional canonical base64 input up to 512 KiB",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "capability",
+        "argv"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_submit"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Stage a numbered binary chunk after begin succeeds; poll prior step before the next.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "description": "Canonical base64 chunk",
+          "type": "string"
+        },
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "index": {
+          "description": "Zero-based 512 KiB chunk index",
+          "type": "integer"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "upload_id": {
+          "description": "Stable upload identity, reused for begin, chunks and commit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "upload_id",
+        "index",
+        "data_base64"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_upload_chunk"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Verify a supplied exact snapshot and submit it to the fixed independent validator; returns ticket and expected identity.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle_base64": {
+          "description": "Verified checkpoint bundle up to 512 KiB",
+          "type": "string"
+        },
+        "capability": {
+          "description": "Granted fixed disposable Go validation capability",
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "dependency_sha256": {
+          "description": "Independently expected sealed dependency manifest SHA-256",
+          "type": "string"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "toolchain": {
+          "description": "Independently expected full Go version",
+          "type": "string"
+        },
+        "tree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "capability",
+        "bundle_base64",
+        "commit",
+        "tree",
+        "toolchain",
+        "dependency_sha256"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_validate_checkpoint"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Retrieve a terminal ticket from authenticated upstream and correlate exact source, dependency and toolchain evidence. No GitHub publication.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle_sha256": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "dependency_sha256": {
+          "type": "string"
+        },
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        },
+        "toolchain": {
+          "type": "string"
+        },
+        "tree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "operation_id",
+        "commit",
+        "tree",
+        "bundle_sha256",
+        "toolchain",
+        "dependency_sha256"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_verify_checkpoint"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Atomically replace a workspace file up to 512 KiB. Retry identical job and bytes after interruption.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "description": "Canonical base64 file bytes, at most 512 KiB",
+          "type": "string"
+        },
+        "executable": {
+          "type": "boolean"
+        },
+        "generation": {
+          "description": "Returned generation",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job_id": {
+          "description": "Stable file operation identity; retry exact same inputs",
+          "type": "string"
+        },
+        "path": {
+          "description": "Workspace-relative path; dot allowed only for listing",
+          "type": "string"
+        },
+        "sandbox_id": {
+          "description": "Existing Holodeck sandbox ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "generation",
+        "job_id",
+        "path",
+        "data_base64"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_write_file"
+  }
+]

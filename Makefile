@@ -10,3 +10,10 @@ generate:
 .PHONY: test-deploy
 test-deploy:
 	python3 -B -m unittest discover -s deploy -p 'test_*.py'
+
+.PHONY: test-site generate-site-tools
+test-site:
+	node --test integrations/chatgpt-site/worker.test.mjs
+
+generate-site-tools:
+	go run ./cmd/holodeck-mcp -print-site-tools > integrations/chatgpt-site/tools.json

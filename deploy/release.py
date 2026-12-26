@@ -31,6 +31,8 @@ ASSETS = (
     "docs/workspaces.md", "docs/workspace-transfer.md", "docs/checkpoint-validation.md",
     "docs/dependencies.md", "docs/mcp.md", "docs/postgres-workspaces.md",
     "docs/operations.md", "docs/release-acceptance.md", "docs/policy.example.json",
+    "docs/chatgpt-site.md", "integrations/chatgpt-site/tools.json",
+    "integrations/chatgpt-site/worker.mjs", "integrations/chatgpt-site/build.mjs",
 )
 FILES = {**{f"bin/{name}": 0o755 for name in BINARIES},
          **{name: 0o644 for name in ASSETS}}
@@ -84,7 +86,7 @@ def verify(root, commit, arch, expected_digest):
             or set(obj["files"]) != set(FILES)):
         raise ValueError("manifest identity or file set mismatch")
     seen, dirs = set(), set()
-    expected_dirs = {str(pathlib.PurePosixPath(p).parent) for p in FILES} - {"."}
+    expected_dirs = {str(parent) for p in FILES for parent in pathlib.PurePosixPath(p).parents} - {"."}
     for directory, subdirs, names in os.walk(root, followlinks=False):
         for name in subdirs:
             sub = pathlib.Path(directory) / name
