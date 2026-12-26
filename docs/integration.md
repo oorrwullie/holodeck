@@ -26,7 +26,7 @@ result, err := c.Wait(ctx, ticket.Id)
 // Check error, result state, exit code and truncation before decoding stdout.
 ```
 
-The first contract supports binary stdin up to 64 KiB, finite noninteractive input, absolute bounds on argv and aggregate output. It does not expose credentials, a network, host paths, or user-chosen execution profiles. A reviewed image must provide the deterministic tool executable. Smiddy's immutable repository-source/dependency staging and dynamic Wasm ABI remain separate work; this SDK does not make either capability automatically safe or implemented. No Smiddy repository files are changed by Holodeck's milestone.
+The first contract supports binary stdin up to 512 KiB, finite noninteractive input, absolute bounds on argv and aggregate output. It does not expose credentials, a network, host paths, or user-chosen execution profiles. A reviewed image must provide the deterministic tool executable. See [offline checkpoint validation](checkpoint-validation.md) for the bounded exact Git source path. Smiddy's dependency staging and dynamic Wasm ABI remain separate work; this SDK does not make either capability automatically safe or implemented. No Smiddy repository files are changed by Holodeck's milestone.
 
 ## Dedicated test-host staging (no production deployment)
 

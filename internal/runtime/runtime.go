@@ -69,7 +69,7 @@ type Backend interface {
 // Executor runs one non-interactive argv invocation inside an already verified
 // sandbox. The supervisor owns its deadline and destroys the sandbox afterward,
 // including on ambiguous outcomes. Implementations must never run argv on host.
-const MaxInputBytes = 64 << 10
+const MaxInputBytes = 512 << 10
 
 type Executor interface {
 	Execute(context.Context, Intent, Observation, []string, []byte) (ExecutionResult, error)

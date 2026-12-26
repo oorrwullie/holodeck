@@ -1,0 +1,20 @@
+{
+  "profiles": [{
+    "id": "go-offline-v1",
+    "runtime": "docker",
+    "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "cpu_millicores": 2000,
+    "memory_bytes": 1073741824,
+    "disk_bytes": 1073741824,
+    "pids": 128,
+    "max_execution_seconds": 300,
+    "max_output_bytes": 65536,
+    "fixed_command": "/holodeck-go-validate"
+  }],
+  "capabilities":[{"name":"go-validation","profile_id":"go-offline-v1"}],
+  "principals":[{
+    "id":"smiddy-validator",
+    "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],
+    "grants":[{"capability":"go-validation","actions":["provision","inspect","execute","get_operation","cancel_operation","retire"]}]
+  }]
+}

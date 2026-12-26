@@ -26,13 +26,13 @@ func TestExecStdinFullDuplex(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			duration := time.Second
+			duration := 3 * time.Second
 			if mode == "stall" {
 				duration = 50 * time.Millisecond
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), duration)
 			defer cancel()
-			input := bytes.Repeat([]byte("a\x00b"), 20000)
+			input := bytes.Repeat([]byte("a\x00b"), 130000)
 			result, e := b.Execute(ctx, i, obs, []string{"probe"}, input)
 			f.mu.Lock()
 			defer f.mu.Unlock()

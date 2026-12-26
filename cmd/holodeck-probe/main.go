@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const maxInput = 64 << 10
+const maxInput = 512 << 10
 
 type evidence struct {
 	UID, GID                                                                                           int

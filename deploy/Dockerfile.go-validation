@@ -1,0 +1,11 @@
+# Administrator supplies an already reviewed, architecture-specific Go image
+# (with Go at /usr/local/go/bin and /bin/sleep supporting infinity).
+ARG GO_BASE
+FROM ${GO_BASE}
+USER 0:0
+COPY holodeck-go-validate /holodeck-go-validate
+RUN mkdir -p /opt/holodeck/modcache
+WORKDIR /workspace
+USER 10001:10001
+ENTRYPOINT ["/bin/sleep"]
+CMD ["infinity"]

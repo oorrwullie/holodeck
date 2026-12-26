@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ const (
 )
 
 var ErrDenied = errors.New("access denied")
+var commandPattern = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}[a-z0-9]$`)
 
 func validName(s string) bool { return namePattern.MatchString(s) }
@@ -54,11 +56,15 @@ type Profile struct {
 	PIDs                uint32 `json:"pids"`
 	MaxExecutionSeconds uint32 `json:"max_execution_seconds"`
 	MaxOutputBytes      uint32 `json:"max_output_bytes"`
+	FixedCommand        string `json:"fixed_command,omitempty"`
 }
 
 func (p Profile) validate() error {
 	if !validName(p.ID) || !validName(p.Runtime) || !strings.HasPrefix(p.ImageDigest, "sha256:") || !validHex(strings.TrimPrefix(p.ImageDigest, "sha256:")) {
 		return errors.New("invalid profile identity or image digest")
+	}
+	if p.FixedCommand != "" && (!path.IsAbs(p.FixedCommand) || path.Clean(p.FixedCommand) != p.FixedCommand || p.FixedCommand == "/" || len(p.FixedCommand) > 256 || !commandPattern.MatchString(p.FixedCommand)) {
+		return errors.New("invalid fixed command")
 	}
 	if p.CPUMillicores == 0 || p.MemoryBytes == 0 || p.DiskBytes == 0 || p.PIDs == 0 || p.MaxExecutionSeconds == 0 || p.MaxExecutionSeconds > 3600 || p.MaxOutputBytes == 0 || p.MaxOutputBytes > 65536 {
 		return errors.New("invalid or unbounded profile limits")

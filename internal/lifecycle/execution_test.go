@@ -215,3 +215,28 @@ func TestInputIdempotency(t *testing.T) {
 		t.Fatalf("%+v", done)
 	}
 }
+func TestFixedValidationCommand(t *testing.T) {
+	_, l, s, f := fixture(t)
+	s.policy = makeFixedPolicy(t, 1<<30, "/holodeck-go-validate")
+	s.backends["docker"] = &executionFake{fake: f, run: func(context.Context) (runtime.ExecutionResult, error) { return runtime.ExecutionResult{}, nil }}
+	s.EnableExecution()
+	t.Cleanup(s.Close)
+	r := one(t, s, "one")
+	id := r.Intent.Identity.SandboxID
+	for _, argv := range [][]string{{"/bin/sh"}, {"holodeck-go-validate"}, {"/holodeck-go-validate", "extra"}} {
+		if _, e := s.Execute(context.Background(), "agent-one", id, 1, "job", argv, nil); !errors.Is(e, policy.ErrDenied) {
+			t.Fatal(e)
+		}
+	}
+	rs, e := l.records()
+	if e != nil || rs[0].State != Ready {
+		t.Fatalf("%+v %v", rs, e)
+	}
+	o, e := s.Execute(context.Background(), "agent-one", id, 1, "job", []string{"/holodeck-go-validate"}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := await(t, s, o.ID); got.State != Succeeded {
+		t.Fatalf("%+v", got)
+	}
+}

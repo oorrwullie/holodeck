@@ -87,6 +87,9 @@ func (s *Service) Execute(ctx context.Context, owner, id string, generation uint
 	if err != nil {
 		return Operation{}, err
 	}
+	if fixed := r.Intent.Profile.FixedCommand; fixed != "" && (len(argv) != 1 || argv[0] != fixed) {
+		return Operation{}, policy.ErrDenied
+	}
 	if generation != r.Intent.Identity.Generation {
 		return Operation{}, ErrConflict
 	}
