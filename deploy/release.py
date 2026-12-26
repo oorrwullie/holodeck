@@ -12,7 +12,7 @@ import tempfile
 
 BINARIES = (
     "holodeck", "holodeckd", "holodeck-mcp", "holodeck-probe",
-    "holodeck-workspace", "holodeck-snapshot", "holodeck-go-validate",
+    "holodeck-workspace", "holodeck-snapshot", "holodeck-go-validate", "holodeck-go-postgres-validate",
     "holodeck-checkpoint", "holodeck-dependencies", "holodeck-postgres",
     "holodeck-accept",
 )
@@ -20,7 +20,7 @@ ASSETS = (
     "README.md",
     "deploy/Dockerfile.probe", "deploy/Dockerfile.go-workspace",
     "deploy/Dockerfile.go-validation", "deploy/Dockerfile.go-postgres-base",
-    "deploy/Dockerfile.go-postgres-workspace", "deploy/holodeck.service",
+    "deploy/Dockerfile.go-postgres-workspace", "deploy/Dockerfile.go-postgres-validation", "deploy/holodeck.service",
     "deploy/policy.acceptance.example.json", "deploy/policy.workspace.example.json",
     "deploy/policy.go-workspace.example.json", "deploy/policy.go-validation.example.json",
     "deploy/policy.go-postgres-workspace.example.json",
@@ -31,7 +31,8 @@ ASSETS = (
     "docs/workspaces.md", "docs/workspace-transfer.md", "docs/checkpoint-validation.md",
     "docs/dependencies.md", "docs/mcp.md", "docs/postgres-workspaces.md",
     "docs/operations.md", "docs/release-acceptance.md", "docs/policy.example.json",
-    "docs/project-development.md", "deploy/project.py", "deploy/policy.go-project.example.json",
+    "docs/project-development.md", "deploy/project.py",
+    "deploy/testdata/postgres-project/go.mod", "deploy/testdata/postgres-project/database_test.go", "deploy/policy.go-project.example.json",
     "docs/chatgpt-site.md", "integrations/chatgpt-site/tools.json",
     "integrations/chatgpt-site/worker.mjs", "integrations/chatgpt-site/build.mjs",
 )

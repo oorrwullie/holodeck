@@ -180,3 +180,83 @@ func TestDependencyArtifactMismatchBeforeWorkload(t *testing.T) {
 		t.Fatal("invalid artifact reached workload", calls, e)
 	}
 }
+
+func TestPostgresProfileFixtureLifecycleAndFailure(t *testing.T) {
+	data := fixtureBundle(t)
+	artifact, _, toolchain := fixtureArtifact(t, data)
+	for _, fail := range []string{"", "start", "first-status", "second-status", "stop", "test", "unavailable"} {
+		t.Run("failure="+fail, func(t *testing.T) {
+			var actions []string
+			statusCalls := 0
+			fixture := func(_ context.Context, action string) error {
+				actions = append(actions, action)
+				phase := action
+				if action == "status" {
+					statusCalls++
+					if statusCalls == 1 {
+						phase = "first-status"
+					} else {
+						phase = "second-status"
+					}
+				}
+				if phase == fail {
+					return os.ErrInvalid
+				}
+				return nil
+			}
+			count := 0
+			report, err := validateProfile(context.Background(), bytes.NewReader(data), t.TempDir(), artifact, func(_ context.Context, i invocation) result {
+				count++
+				n := 0
+				if count == 1 {
+					return result{code: &n, diagnostic: []byte(toolchain)}
+				}
+				env := strings.Join(i.env, "\n")
+				if count <= 5 {
+					if len(actions) != 0 || strings.Contains(env, "HOLODECK_TEST_DATABASE_URL") {
+						t.Fatal("postgres leaked into ordinary check")
+					}
+				} else {
+					if strings.Join(actions, ",") != "start,status" || strings.Join(i.args, " ") != "test -race -count=1 -p 1 ./..." ||
+						strings.Count(env, "CGO_ENABLED=") != 1 || !strings.Contains(env, "CGO_ENABLED=1") || !strings.Contains(env, "HOLODECK_TEST_DATABASE_URL=postgresql://") || !strings.Contains(env, "SMIDDY_TEST_DATABASE_URL=postgresql://") {
+						t.Fatalf("unexpected postgres invocation: %v %s %v", i.args, env, actions)
+					}
+					if fail == "test" {
+						n = 1
+					}
+					if fail == "unavailable" {
+						return result{}
+					}
+				}
+				return result{code: &n, digest: hex.EncodeToString(sha256.New().Sum(nil))}
+			}, PostgresProfile, fixture)
+			if fail == "" || fail == "test" {
+				if err != nil || report.Passed() != (fail == "") || report.PostgresVersion != "170012" || len(report.Checks) != 5 {
+					t.Fatalf("%+v %v", report, err)
+				}
+			} else if err == nil || report.Passed() {
+				t.Fatalf("uncertain fixture accepted: %+v %v", report, err)
+			}
+			want := "start,status,status,stop"
+			switch fail {
+			case "start":
+				want = "start"
+			case "first-status":
+				want = "start,status,stop"
+			}
+			if strings.Join(actions, ",") != want {
+				t.Fatalf("actions=%v want=%s", actions, want)
+			}
+		})
+	}
+}
+
+func TestPostgresProfileDoesNotStartUnverifiedSource(t *testing.T) {
+	_, err := validateProfile(context.Background(), strings.NewReader("bad"), t.TempDir(), t.TempDir(), func(context.Context, invocation) result {
+		t.Fatal("ran source")
+		return result{}
+	}, PostgresProfile, func(context.Context, string) error { t.Fatal("started fixture"); return nil })
+	if err == nil {
+		t.Fatal("accepted malformed bundle")
+	}
+}

@@ -93,6 +93,7 @@ type Capture struct {
 	Destination string `json:"destination" jsonschema:"Workspace-relative output path"`
 }
 type Validate struct {
+	Profile          string `json:"profile,omitempty" jsonschema:"Fixed validation profile: go-offline-v2 (default) or go-postgres17-offline-v1"`
 	JobID            string `json:"job_id"`
 	Capability       string `json:"capability" jsonschema:"Granted fixed disposable Go validation capability"`
 	Bundle           string `json:"bundle_base64" jsonschema:"Verified checkpoint bundle up to 512 KiB"`
@@ -102,6 +103,7 @@ type Validate struct {
 	DependencySHA256 string `json:"dependency_sha256" jsonschema:"Independently expected sealed dependency manifest SHA-256"`
 }
 type Verify struct {
+	Profile string `json:"profile,omitempty" jsonschema:"Independently expected profile: go-offline-v2 (default) or go-postgres17-offline-v1"`
 	Resource
 	Ticket
 	Commit           string `json:"commit"`
@@ -294,7 +296,7 @@ func NewServer(a Authority) *mcp.Server {
 		if e != nil || len(data) > snapshot.MaxEncoded || !validJob(x.JobID) {
 			return invalid()
 		}
-		r, expected, e := checkpoint.Prepare(x.JobID, x.Capability, data, x.Commit, x.Tree, x.Toolchain, x.DependencySHA256)
+		r, expected, e := checkpoint.PrepareForProfile(x.JobID, x.Capability, data, x.Commit, x.Tree, x.Toolchain, x.DependencySHA256, x.Profile)
 		if e != nil {
 			return invalid()
 		}
@@ -313,7 +315,7 @@ func NewServer(a Authority) *mcp.Server {
 		if e != nil {
 			return nil, e
 		}
-		ev, e := checkpoint.Verify(checkpoint.Expectation{Commit: x.Commit, Tree: x.Tree, BundleSHA256: x.BundleSHA256, Toolchain: x.Toolchain, DependencySHA256: x.DependencySHA256}, checkpoint.Ticket{ID: x.OperationID, SandboxID: x.SandboxID, Generation: x.Generation}, o)
+		ev, e := checkpoint.Verify(checkpoint.Expectation{Commit: x.Commit, Tree: x.Tree, BundleSHA256: x.BundleSHA256, Toolchain: x.Toolchain, DependencySHA256: x.DependencySHA256, Profile: x.Profile}, checkpoint.Ticket{ID: x.OperationID, SandboxID: x.SandboxID, Generation: x.Generation}, o)
 		if e != nil {
 			return nil, e
 		}

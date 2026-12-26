@@ -47,7 +47,11 @@ version. No native Git bundle of the repository history is needed.
 Build a reviewed Go/PostgreSQL workspace image and ordinary offline validation
 image with the **same sealed artifact** using the existing Dockerfiles and
 [PostgreSQL](postgres-workspaces.md)/[dependency](dependencies.md) runbooks.
-Use only the reviewed image contexts. Never include the checkpoint itself,
+For database-aware independent validation, also build the separate image
+from `deploy/Dockerfile.go-postgres-validation` using the same reviewed Go/PostgreSQL
+base, the staged `holodeck-go-postgres-validate` binary and the same sealed
+artifact. Build with `--network none --pull=false`; review the exact resulting
+image ID. Use only the reviewed image contexts. Never include the checkpoint itself,
 private keys, repository remotes or source code in the image.
 
 The project profile reserves one active resource, two CPU cores, 3 GiB memory,
@@ -72,6 +76,11 @@ python3 deploy/project.py policy --workspace-image "$WORKSPACE_IMAGE_ID" \
   --output /private/project-policy.json
 ```
 
+To enable the additional independent database profile, include
+`--postgres-validator-image "$POSTGRES_VALIDATOR_IMAGE_ID"` during policy generation.
+All three images must be distinct. The added fixed profile has the same
+resource ceilings and a provisional 30-minute deadline.
+
 This policy uses separate `go-project-workspace` and
 `go-project-validation` capabilities; the latter is still the fixed ordinary
 Go checkpoint algorithm, not PostgreSQL evidence. The workspace provides
@@ -79,7 +88,7 @@ PostgreSQL for projects that need it. The one-slot capacity intentionally
 requires explicitly retiring a warm workspace before submitting a separate
 disposable validator. For simultaneous warm and independent validation use
 a separately reviewed aggregate policy appropriate to the physical host.
-The example policy is for one selected artifact/image pair. Dependency refreshes
+The example policy is for one selected sealed artifact and its reviewed images. Dependency refreshes
 or additional projects require separately reviewed versioned image/profile IDs
 and capability/grant configuration; never redefine a deployed profile in place.
 
@@ -151,17 +160,20 @@ session/report, plus:
 --verifier /private/staged/bin/holodeck-checkpoint --suite smiddy-postgres
 ```
 
-Use `--suite go` for ordinary Go only. The Smiddy suite runs ordinary
-offline `go test -count=1 ./...`, starts/verifies the workspace-local
-PostgreSQL fixture, and runs the same race-enabled integration package
-selection used by its normal CI with the fixture's Unix-socket DSN.
-It does not test the separate restricted database runtime role or Docker
-persistence suite. It exports the original exact committed checkpoint
-round trip, compares full bytes, explicitly retires the workspace, then
-submits a separate fixed ordinary Go checkpoint for validation. The
-trusted verifier correlates the originally accepted ticket, result, source,
-toolchain and dependency identity before reporting success. The separate
-disposable validator is not evidence of PostgreSQL or race checks.
+Use `--suite go` for ordinary Go only. Use `--suite postgres` for a generic
+Go/PostgreSQL project (`smiddy-postgres` remains an alias). The PostgreSQL
+suite runs warm ordinary Go tests, starts/verifies the workspace-local
+PostgreSQL fixture and runs the fixed all-package race suite, serializing
+package execution with `-p 1`. It then exports the original exact committed
+checkpoint, compares full bytes and explicitly retires the warm workspace.
+It submits the same source to the separately granted
+`go-project-postgres-validation` capability. The fresh disposable validator
+runs ordinary checks plus the fixed PostgreSQL race check and the trusted
+verifier explicitly expects `go-postgres17-offline-v1` report v4. There is
+no fallback to ordinary Go evidence if the additional capability or fixture
+is unavailable. Neither profile establishes separate restricted runtime-role
+acceptance or container persistence. See [checkpoint validation](checkpoint-validation.md)
+for the exact evidence contract.
 The private report retains workspace and operation IDs, terminal output
 and independent validation evidence. No automatic reruns, cleanup on
 uncertain failures, or GitHub workflow calls occur.
@@ -171,3 +183,21 @@ be exercised without a physical target. Actual PostgreSQL execution,
 ARM64 image behavior, resource ceilings, live agent transport and runtime
 absence must still be checked on the dedicated host. Review this report
 and the [host acceptance](release-acceptance.md) gates before real workloads.
+
+
+## 5. Synthetic independent PostgreSQL acceptance
+
+Before using private project code, copy the original dependency-free fixture
+from `deploy/testdata/postgres-project/` in the verified release to a new
+trusted temporary Git repository. Commit both files, select that commit/tree
+and use section 1 with an empty reviewed local proxy. Build all three reviewed
+images, generate the opt-in policy, and run the same section 4 acceptance with
+`--suite postgres`. Do not use the application's production database.
+
+The fixture skips its database test during ordinary Go checks, but when the
+fixed database validation marker is present it requires the supplied local
+DSN, executes SQL through the pinned `psql`, verifies the server version,
+Unix-socket connection and an inserted value. In the independent report require
+`profile=go-postgres17-offline-v1`, `version=4`, `postgres_version=170012`
+and all five checks passing. Inspect actual Docker absence and resource peaks
+afterward. A unit test of orchestration is not a substitute for this host gate.

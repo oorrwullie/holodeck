@@ -615,6 +615,10 @@
         "job_id": {
           "type": "string"
         },
+        "profile": {
+          "description": "Fixed validation profile: go-offline-v2 (default) or go-postgres17-offline-v1",
+          "type": "string"
+        },
         "toolchain": {
           "description": "Independently expected full Go version",
           "type": "string"
@@ -662,6 +666,10 @@
           "type": "integer"
         },
         "operation_id": {
+          "type": "string"
+        },
+        "profile": {
+          "description": "Independently expected profile: go-offline-v2 (default) or go-postgres17-offline-v1",
           "type": "string"
         },
         "sandbox_id": {

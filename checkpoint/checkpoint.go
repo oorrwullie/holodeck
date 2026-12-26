@@ -27,6 +27,7 @@ const Command = "/holodeck-go-validate"
 
 type Expectation struct {
 	Commit, Tree, BundleSHA256, Toolchain, DependencySHA256 string
+	Profile                                                 string `json:",omitempty"`
 }
 type Ticket struct {
 	ID, SandboxID string
@@ -45,19 +46,24 @@ func validHex(s string, n int) bool {
 	return e == nil
 }
 func (e Expectation) valid() bool {
+	_, known := validation.ProfileSpec(e.Profile)
 	n := len(e.Commit)
-	return (n == 40 || n == 64) && validHex(e.Commit, n) && validHex(e.Tree, n) && validHex(e.BundleSHA256, 64) && validHex(e.DependencySHA256, 64) && len(e.Toolchain) <= 256 && strings.HasPrefix(e.Toolchain, "go version ") && !strings.ContainsAny(e.Toolchain, "\r\n\x00")
+	return known && (n == 40 || n == 64) && validHex(e.Commit, n) && validHex(e.Tree, n) && validHex(e.BundleSHA256, 64) && validHex(e.DependencySHA256, 64) && len(e.Toolchain) <= 256 && strings.HasPrefix(e.Toolchain, "go version ") && !strings.ContainsAny(e.Toolchain, "\r\n\x00")
 }
 
 // InspectBundle verifies the source itself and requires an exact commit and
 // tree selected by trusted consumer policy. Do not obtain them from the
 // returned workload report. Persist this expectation alongside the job.
 func InspectBundle(bundle []byte, commit, tree, toolchain, dependencySHA256 string) (Expectation, error) {
+	return InspectBundleForProfile(bundle, commit, tree, toolchain, dependencySHA256, "")
+}
+
+func InspectBundleForProfile(bundle []byte, commit, tree, toolchain, dependencySHA256, profile string) (Expectation, error) {
 	b, digest, err := snapshot.Decode(bytes.NewReader(bundle))
 	if err != nil {
 		return Expectation{}, err
 	}
-	e := Expectation{Commit: commit, Tree: tree, BundleSHA256: digest, Toolchain: toolchain, DependencySHA256: dependencySHA256}
+	e := Expectation{Commit: commit, Tree: tree, BundleSHA256: digest, Toolchain: toolchain, DependencySHA256: dependencySHA256, Profile: profile}
 	if !e.valid() || b.Commit != commit || b.Tree != tree {
 		return Expectation{}, ErrIdentity
 	}
@@ -68,14 +74,19 @@ func InspectBundle(bundle []byte, commit, tree, toolchain, dependencySHA256 stri
 // The caller persists the returned expectation, source bytes and stable job ID
 // before submission. The caller, not this package, authorizes repository aliases.
 func Prepare(job, capability string, bundle []byte, commit, tree, toolchain, dependencySHA256 string) (client.Request, Expectation, error) {
-	e, err := InspectBundle(bundle, commit, tree, toolchain, dependencySHA256)
+	return PrepareForProfile(job, capability, bundle, commit, tree, toolchain, dependencySHA256, "")
+}
+
+func PrepareForProfile(job, capability string, bundle []byte, commit, tree, toolchain, dependencySHA256, profile string) (client.Request, Expectation, error) {
+	e, err := InspectBundleForProfile(bundle, commit, tree, toolchain, dependencySHA256, profile)
 	if err != nil {
 		return client.Request{}, Expectation{}, err
 	}
 	if job == "" || capability == "" {
 		return client.Request{}, Expectation{}, client.ErrInvalid
 	}
-	return client.Request{JobID: job, Capability: capability, Argv: []string{Command}, Stdin: append([]byte(nil), bundle...)}, e, nil
+	spec, _ := validation.ProfileSpec(profile)
+	return client.Request{JobID: job, Capability: capability, Argv: []string{spec.Command}, Stdin: append([]byte(nil), bundle...)}, e, nil
 }
 
 // Bind captures an authenticated acceptance response. It deliberately also
@@ -121,10 +132,11 @@ func Verify(expected Expectation, ticket Ticket, o *v1.Operation) (Evidence, err
 	if err != nil || !bytes.Equal(o.Stdout, append(canonical, '\n')) {
 		return Evidence{}, ErrIncomplete
 	}
-	if r.Version != validation.ReportVersion || r.Profile != validation.Profile || r.Commit != expected.Commit || r.Tree != expected.Tree || r.BundleSHA256 != expected.BundleSHA256 || r.Toolchain != expected.Toolchain || r.DependencySHA256 != expected.DependencySHA256 {
+	spec, _ := validation.ProfileSpec(expected.Profile)
+	if r.Version != spec.Version || r.Profile != spec.Name || r.PostgresVersion != spec.PostgresVersion || r.Commit != expected.Commit || r.Tree != expected.Tree || r.BundleSHA256 != expected.BundleSHA256 || r.Toolchain != expected.Toolchain || r.DependencySHA256 != expected.DependencySHA256 {
 		return Evidence{}, ErrIdentity
 	}
-	names := []string{"format", "vet", "test", "build-arm64"}
+	names := spec.Checks
 	if len(r.Checks) != len(names) {
 		return Evidence{}, ErrIncomplete
 	}
