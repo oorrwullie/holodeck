@@ -20,6 +20,7 @@ import (
 )
 
 const Profile = "go-offline-v1"
+const ReportVersion = 2
 const ToolchainPath = "/usr/local/go/bin"
 const DiagnosticLimit = 2048
 
@@ -28,7 +29,7 @@ type Check struct {
 	Status           string `json:"status"`
 	ExitCode         *int   `json:"exit_code,omitempty"`
 	DurationMillis   int64  `json:"duration_ms"`
-	Diagnostic       string `json:"diagnostic"`
+	Diagnostic       []byte `json:"diagnostic"`
 	DiagnosticSHA256 string `json:"diagnostic_sha256"`
 	DiagnosticBytes  int64  `json:"diagnostic_bytes"`
 	Truncated        bool   `json:"truncated"`
@@ -77,7 +78,7 @@ type invocation struct {
 }
 type result struct {
 	code       *int
-	diagnostic string
+	diagnostic []byte
 	digest     string
 	count      int64
 	truncated  bool
@@ -105,7 +106,7 @@ func runCommand(ctx context.Context, i invocation) result {
 			code = &n
 		}
 	}
-	return result{code: code, diagnostic: strings.ToValidUTF8(string(d.buf), "�"), digest: hex.EncodeToString(d.hash.Sum(nil)), count: d.count, truncated: d.count > int64(len(d.buf)), err: err}
+	return result{code: code, diagnostic: d.buf, digest: hex.EncodeToString(d.hash.Sum(nil)), count: d.count, truncated: d.count > int64(len(d.buf)), err: err}
 }
 func fixedEnv(root string, arm bool) []string {
 	env := []string{"PATH=" + ToolchainPath + ":/usr/bin:/bin", "HOME=" + filepath.Join(root, "home"), "GOPATH=" + filepath.Join(root, "gopath"), "GOCACHE=" + filepath.Join(root, "cache"), "TMPDIR=" + filepath.Join(root, "tmp"), "GOMODCACHE=/opt/holodeck/modcache", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOENV=off", "GOFLAGS=-mod=readonly", "GOWORK=off", "GOVCS=*:off", "GOTELEMETRY=off", "CGO_ENABLED=0"}
@@ -125,13 +126,13 @@ func validate(ctx context.Context, in io.Reader, workspace string, run runner) (
 	if err != nil {
 		return Report{}, err
 	}
-	report := Report{Version: 1, Profile: Profile, Commit: b.Commit, Tree: b.Tree, BundleSHA256: digest}
+	report := Report{Version: ReportVersion, Profile: Profile, Commit: b.Commit, Tree: b.Tree, BundleSHA256: digest}
 	// Probe the pinned toolchain outside the source directory.
 	version := run(ctx, invocation{path: ToolchainPath + "/go", args: []string{"version"}, env: fixedEnv(workspace, false), dir: workspace})
-	if version.err != nil || version.truncated || len(version.diagnostic) > 256 || !strings.HasPrefix(version.diagnostic, "go version ") {
+	if version.err != nil || version.truncated || len(version.diagnostic) > 256 || !strings.HasPrefix(string(version.diagnostic), "go version ") {
 		return report, errors.New("pinned Go toolchain unavailable")
 	}
-	report.Toolchain = strings.TrimSpace(version.diagnostic)
+	report.Toolchain = strings.TrimSpace(string(version.diagnostic))
 	cases := []struct {
 		name, exe string
 		args      []string
