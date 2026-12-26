@@ -22,10 +22,18 @@ func (b Bundle) Materialize(parent string) (string, error) {
 			os.RemoveAll(root)
 		}
 	}()
+	if err = b.materializeInto(root); err != nil {
+		return "", err
+	}
+	ok = true
+	return root, nil
+}
+
+func (b Bundle) materializeInto(root string) error {
 	for _, f := range b.Files {
 		dest := filepath.Join(root, filepath.FromSlash(f.Path))
-		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
-			return "", err
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
 		}
 		mode := os.FileMode(0600)
 		if f.Mode == "100755" {
@@ -33,17 +41,16 @@ func (b Bundle) Materialize(parent string) (string, error) {
 		}
 		out, e := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 		if e != nil {
-			return "", e
+			return e
 		}
 		_, e = out.Write(f.Data)
 		closeErr := out.Close()
 		if e != nil {
-			return "", e
+			return e
 		}
 		if closeErr != nil {
-			return "", closeErr
+			return closeErr
 		}
 	}
-	ok = true
-	return root, nil
+	return nil
 }

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/oorrwullie/holodeck/snapshot"
 	"github.com/oorrwullie/holodeck/transfer"
 )
 
@@ -130,5 +132,55 @@ func TestEmptyUploadAndOutputBounds(t *testing.T) {
 	}
 	if e := Run(context.Background(), root, []string{"stat", "empty"}, nil, io.Discard); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestRestoreCheckpointHelper(t *testing.T) {
+	src := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		b, e := exec.Command("git", append([]string{"-C", src}, args...)...).CombinedOutput()
+		if e != nil {
+			t.Fatal(e, string(b))
+		}
+		return strings.TrimSpace(string(b))
+	}
+	run("init", "-b", "main")
+	run("config", "user.name", "fixture")
+	run("config", "user.email", "fixture@example.invalid")
+	if e := os.WriteFile(filepath.Join(src, "go.mod"), []byte("module example.invalid/test\n\ngo 1.26.0\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	run("add", ".")
+	run("commit", "-m", "fixture")
+	id := run("rev-parse", "HEAD")
+	b, e := snapshot.Capture(context.Background(), src, id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, e := b.Encode()
+	if e != nil {
+		t.Fatal(e)
+	}
+	root := t.TempDir()
+	if e = os.WriteFile(filepath.Join(root, "source.gz"), raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	for _, dst := range []string{"../outside", ".git", "nested/project"} {
+		if _, e = invoke(t, root, nil, "restore", "source.gz", id, b.Tree, transfer.Digest(raw), dst); e == nil {
+			t.Fatalf("invalid destination %s", dst)
+		}
+	}
+	must(t, root, nil, "restore", "source.gz", id, b.Tree, transfer.Digest(raw), "project")
+	restored, e := snapshot.Capture(context.Background(), filepath.Join(root, "project"), id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	again, e := restored.Encode()
+	if e != nil || !bytes.Equal(raw, again) {
+		t.Fatal("restore mismatch", e)
+	}
+	if _, e = invoke(t, root, nil, "restore", "source.gz", id, b.Tree, transfer.Digest(raw), "project"); e == nil {
+		t.Fatal("overwrote existing checkout")
 	}
 }

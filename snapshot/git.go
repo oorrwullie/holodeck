@@ -83,6 +83,10 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 func git(ctx context.Context, repo string, limit int, args ...string) ([]byte, error) {
+	return gitInput(ctx, repo, limit, nil, args...)
+}
+
+func gitInput(ctx context.Context, repo string, limit int, input []byte, args ...string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -93,6 +97,7 @@ func git(ctx context.Context, repo string, limit int, args ...string) ([]byte, e
 	var output boundedBuffer
 	output.limit = limit
 	cmd.Stdout = &output
+	cmd.Stdin = bytes.NewReader(input)
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("Git object read failed: %w", err)
 	}

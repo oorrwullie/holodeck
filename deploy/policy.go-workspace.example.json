@@ -1,7 +1,7 @@
 {
   "capacity": {"max_active":2,"cpu_millicores":2000,"memory_bytes":2147483648,"disk_bytes":805306368,"pids":256},
   "profiles": [{
-    "id": "go-workspace-v2",
+    "id": "go-workspace-v3",
     "runtime": "docker",
     "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "cpu_millicores": 1000,
@@ -12,7 +12,7 @@
     "max_output_bytes": 65536,
     "workspace_ttl_seconds": 14400
   }],
-  "capabilities": [{"name":"go-workspace","profile_id":"go-workspace-v2"}],
+  "capabilities": [{"name":"go-workspace","profile_id":"go-workspace-v3"}],
   "principals": [{
     "id":"development-agent",
     "certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],

@@ -11,6 +11,10 @@ The reviewed development image contains a small static `/holodeck-workspace` hel
 
 The Go client exposes List, Upload, Download and ExportCheckpoint with a durable Transfer identity. Jobs must be newly chosen for new observations/writes; identical retries return the historical tickets/bytes, not newly read files or another write. Persist exact arguments and input until the result is resolved. A changed file during a multi-command download can cause a digest failure; do not trust partial content or use a new ID merely to hide a failed/uncertain command. A definitive failed transfer may be intentionally restarted under a new job after inspection. In-workspace staged data is reclaimed on normal commit; incomplete staging consumes bounded tmpfs until intentionally removed or retired. The 1,024-ticket workspace and global ticket bounds still apply; larger transfers cost multiple tickets. The server ledger stores command stdout, so **never transfer credentials or secret files**. File transfer is not signed attestation; all code in one workspace shares its same-UID trust domain.
 
+## Checkpoint-only project onboarding
+
+For real development, prefer [exact shallow Git restoration and incremental export](project-development.md) over uploading full source history. Both paths remain supported.
+
 ## CLI workflow
 
 Use verified mTLS flags with each invocation (shown omitted). All command operations are sequential: wait for each ticket before the next step. File operations wait for their component tickets automatically. Set a sufficiently large local timeout for multi-chunk transfers. No GitHub Actions minute is spent on these checks.

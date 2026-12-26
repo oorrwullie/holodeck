@@ -1,0 +1,27 @@
+{
+  "capacity": {"max_active":1,"cpu_millicores":2000,"memory_bytes":3221225472,"disk_bytes":2147483648,"pids":256},
+  "profiles": [
+    {
+      "id":"go-postgres17-project-v1","runtime":"docker",
+      "image_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "cpu_millicores":2000,"memory_bytes":3221225472,"disk_bytes":2147483648,"pids":256,
+      "max_execution_seconds":900,"max_output_bytes":65536,"workspace_ttl_seconds":14400
+    },
+    {
+      "id":"go-offline-project-v1","runtime":"docker",
+      "image_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "cpu_millicores":2000,"memory_bytes":3221225472,"disk_bytes":2147483648,"pids":256,
+      "max_execution_seconds":1200,"max_output_bytes":65536,"fixed_command":"/holodeck-go-validate"
+    }
+  ],
+  "capabilities":[
+    {"name":"go-project-workspace","profile_id":"go-postgres17-project-v1"},
+    {"name":"go-project-validation","profile_id":"go-offline-project-v1"}
+  ],
+  "principals":[{"id":"project-agent","certificate_sha256":["0000000000000000000000000000000000000000000000000000000000000000"],
+    "grants":[
+      {"capability":"go-project-workspace","actions":["provision","inspect","retire","execute","get_operation","cancel_operation"]},
+      {"capability":"go-project-validation","actions":["provision","inspect","retire","execute","get_operation","cancel_operation"]}
+    ]
+  }]
+}

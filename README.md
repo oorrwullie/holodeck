@@ -52,3 +52,5 @@ See [verified release assembly and dedicated-host acceptance](docs/release-accep
 for the ARM64/AMD64 package, deterministic synthetic fixture, combined policy
 and staged CLI-to-MCP acceptance suite. A passing automated report is not a
 production deployment or substitute for independent host acceptance.
+
+For real Go projects, see [checkpoint-only onboarding and project acceptance](docs/project-development.md). This uses exact shallow Git restoration, private sealed dependencies and fixed project-sized workspace profiles.
