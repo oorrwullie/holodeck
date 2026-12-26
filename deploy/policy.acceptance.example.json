@@ -1,4 +1,5 @@
 {
+  "capacity": {"max_active":4,"cpu_millicores":2000,"memory_bytes":536870912,"disk_bytes":268435456,"pids":128},
   "profiles": [{
     "id": "acceptance-v1",
     "runtime": "docker",

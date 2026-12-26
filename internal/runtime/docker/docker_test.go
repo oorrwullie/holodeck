@@ -27,18 +27,19 @@ func intent() runtime.Intent {
 }
 
 type fixture struct {
-	mu            sync.Mutex
-	info          map[string]any
-	object        *inspected
-	requests      []string
-	createBody    createConfig
-	imageVolumes  bool
-	execBody      execConfig
-	execStarted   bool
-	execMismatch  bool
-	execMalformed bool
-	execInput     []byte
-	execInputMode string
+	mu             sync.Mutex
+	info           map[string]any
+	object         *inspected
+	requests       []string
+	createBody     createConfig
+	imageVolumes   bool
+	inventoryExtra []map[string]any
+	execBody       execConfig
+	execStarted    bool
+	execMismatch   bool
+	execMalformed  bool
+	execInput      []byte
+	execInputMode  string
 }
 
 func newFixture() *fixture {
@@ -53,6 +54,16 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := strings.Repeat("d", 64)
 	execID := strings.Repeat("e", 64)
 	switch {
+	case path == "/containers/json" && r.Method == "GET":
+		if r.URL.Query().Get("all") != "true" {
+			w.WriteHeader(400)
+			return
+		}
+		items := append([]map[string]any{}, f.inventoryExtra...)
+		if f.object != nil {
+			items = append(items, map[string]any{"Id": f.object.ID, "Names": []string{f.object.Name}, "Labels": f.object.Config.Labels})
+		}
+		json.NewEncoder(w).Encode(items)
 	case path == "/containers/"+id+"/exec" && r.Method == "POST" && f.object != nil:
 		if json.NewDecoder(r.Body).Decode(&f.execBody) != nil {
 			w.WriteHeader(400)
@@ -404,5 +415,80 @@ func TestPostgresWorkspaceExampleRemainsDisconnected(t *testing.T) {
 	}
 	if _, err = p.Authorize("other-agent", "go-postgres-workspace", policy.Provision); !errors.Is(err, policy.ErrDenied) {
 		t.Fatal(err)
+	}
+}
+
+func TestInventoryIncludesStoppedAndRejectsForeign(t *testing.T) {
+	f := newFixture()
+	b, e := fixtureBackend(t, f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer b.Close()
+	ctx := context.Background()
+	if items, e := b.Inventory(ctx); e != nil || len(items) != 0 {
+		t.Fatal(items, e)
+	}
+	i := intent()
+	o, e := b.Create(ctx, i)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if o.Ready {
+		t.Fatal("expected stopped")
+	}
+	items, e := b.Inventory(ctx)
+	if e != nil || len(items) != 1 || items[0].Identity != i.Identity || items[0].BackendID != o.BackendID {
+		t.Fatal(items, e)
+	}
+	f.mu.Lock()
+	f.inventoryExtra = []map[string]any{{"Id": strings.Repeat("f", 64), "Names": []string{"/foreign"}, "Labels": map[string]string{}}}
+	f.mu.Unlock()
+	if _, e = b.Inventory(ctx); !errors.Is(e, runtime.ErrOwnershipMismatch) {
+		t.Fatal(e)
+	}
+	f.mu.Lock()
+	f.inventoryExtra = nil
+	f.object.Config.Labels["io.holodeck.generation"] = "01"
+	f.mu.Unlock()
+	if _, e = b.Inventory(ctx); !errors.Is(e, runtime.ErrOwnershipMismatch) {
+		t.Fatal(e)
+	}
+}
+func TestDisposableRuntimeLifetimeBound(t *testing.T) {
+	i := intent()
+	c, e := desired(i)
+	if e != nil || len(c.Cmd) != 1 || c.Cmd[0] != "420" {
+		t.Fatal(c.Cmd, e)
+	}
+}
+
+func TestHostCapacityHeadroom(t *testing.T) {
+	f := newFixture()
+	f.info["MemTotal"] = int64(4) << 30
+	f.info["NCPU"] = 4
+	b, e := fixtureBackend(t, f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer b.Close()
+	c := policy.Capacity{MaxActive: 2, CPUMillicores: 4000, MemoryBytes: 3 << 30, DiskBytes: 2 << 30, PIDs: 384}
+	if e = b.CheckCapacity(context.Background(), c); e != nil {
+		t.Fatal(e)
+	}
+	c.MemoryBytes = 4 << 30
+	if e = b.CheckCapacity(context.Background(), c); e == nil {
+		t.Fatal("no host memory reserve")
+	}
+	c.MemoryBytes = 1 << 30
+	c.CPUMillicores = 5000
+	if e = b.CheckCapacity(context.Background(), c); e == nil {
+		t.Fatal("oversubscribed CPU")
+	}
+	f.mu.Lock()
+	delete(f.info, "MemTotal")
+	f.mu.Unlock()
+	if e = b.CheckCapacity(context.Background(), c); !errors.Is(e, runtime.ErrIsolationUnverified) {
+		t.Fatal(e)
 	}
 }

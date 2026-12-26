@@ -105,6 +105,67 @@ func parsePolicy(data []byte) (*policy.Policy, error) {
 	}
 	return policy.New(cfg)
 }
+
+// Maintenance runs only while the supervisor is stopped: Open holds the
+// exclusive ledger lock, and this path never calls Recover or starts a listener.
+func maintenance(action, sandbox, path, socket, state string) error {
+	if path == "" || socket == "" || state == "" || (action != "status" && action != "release-quarantine") || (action == "status" && sandbox != "") || (action == "release-quarantine" && sandbox == "") {
+		return errors.New("maintenance requires policy, socket, existing ledger and exact action; release requires sandbox ID")
+	}
+	st, e := os.Lstat(state)
+	if e != nil || !st.Mode().IsRegular() {
+		return errors.New("maintenance requires an existing private ledger")
+	}
+	p, e := loadPolicy(path)
+	if e != nil {
+		return e
+	}
+	l, e := lifecycle.Open(state)
+	if e != nil {
+		return e
+	}
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	b, e := docker.Open(ctx, socket)
+	if e != nil {
+		return e
+	}
+	defer b.Close()
+	s, e := lifecycle.New(l, p, map[string]runtime.Backend{"docker": b})
+	if e != nil {
+		return e
+	}
+	defer s.Close()
+	if action == "release-quarantine" {
+		return s.ReleaseQuarantine(ctx, sandbox)
+	}
+	report, statusErr := s.Status(ctx)
+	qs, e := s.Quarantines(ctx)
+	if e != nil {
+		return e
+	}
+	if e = json.NewEncoder(os.Stdout).Encode(struct {
+		Status      lifecycle.Status             `json:"status"`
+		Quarantined []lifecycle.QuarantineRecord `json:"quarantined"`
+	}{report, qs}); e != nil {
+		return e
+	}
+	return statusErr
+}
+func logStatus(ctx context.Context, l *lifecycle.Service) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	status, e := l.Status(ctx)
+	if status.Capacity.MaxActive != 0 {
+		if data, err := json.Marshal(status); err == nil {
+			log.Printf("Holodeck status: %s", data)
+		}
+	}
+	if e != nil && ctx.Err() == nil {
+		log.Print("Holodeck: status inventory or ledger unavailable")
+	}
+}
 func run() error {
 	address := flag.String("listen", "127.0.0.1:9443", "gRPC listen address")
 	path := flag.String("policy", "", "administrator policy JSON")
@@ -115,7 +176,21 @@ func run() error {
 	state := flag.String("state", "", "absolute supervisor ledger path in private directory")
 	enableExecution := flag.Bool("enable-execution", false, "enable sandbox execution after host acceptance")
 	enableWorkspaces := flag.Bool("enable-workspaces", false, "enable reusable workspace profiles after host acceptance")
+	maintenanceAction := flag.String("maintenance", "", "offline operator action: status or release-quarantine")
+	sandbox := flag.String("sandbox", "", "exact sandbox ID for offline quarantine release")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		return errors.New("unexpected positional arguments")
+	}
+	if *maintenanceAction != "" {
+		if *enableExecution || *enableWorkspaces {
+			return errors.New("maintenance cannot enable execution")
+		}
+		return maintenance(*maintenanceAction, *sandbox, *path, *socket, *state)
+	}
+	if *sandbox != "" {
+		return errors.New("sandbox ID is only for offline maintenance")
+	}
 	if *enableWorkspaces && !*enableExecution {
 		return errors.New("workspaces require explicit execution enablement")
 	}
@@ -146,6 +221,9 @@ func run() error {
 	}
 	var l *lifecycle.Service
 	if *socket != "" {
+		if !p.ExplicitCapacity() {
+			return errors.New("lifecycle requires an explicit operator capacity budget")
+		}
 		startup, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		ledger, err := lifecycle.Open(*state)
@@ -158,6 +236,9 @@ func run() error {
 			return err
 		}
 		defer backend.Close()
+		if err := backend.CheckCapacity(startup, p.Capacity()); err != nil {
+			return err
+		}
 		l, err = lifecycle.New(ledger, p, map[string]runtime.Backend{"docker": backend})
 		if err != nil {
 			return err
@@ -193,10 +274,14 @@ func run() error {
 			defer close(done)
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
+			statusTicker := time.NewTicker(time.Minute)
+			defer statusTicker.Stop()
 			for {
 				select {
 				case <-reaperCtx.Done():
 					return
+				case <-statusTicker.C:
+					logStatus(reaperCtx, l)
 				case <-ticker.C:
 					sweepCtx, cancel := context.WithTimeout(reaperCtx, 45*time.Second)
 					e := l.SweepExpired(sweepCtx)
@@ -218,6 +303,9 @@ func run() error {
 			server.Stop()
 		}
 	}()
+	if l != nil {
+		logStatus(ctx, l)
+	}
 	log.Printf("Holodeck listening on %s (lifecycle enabled: %t; execution enabled: %t)", listener.Addr(), l != nil, *enableExecution)
 	return server.Serve(listener)
 }

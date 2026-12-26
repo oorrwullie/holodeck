@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	v1 "github.com/oorrwullie/holodeck/api/holodeck/v1"
 	"github.com/oorrwullie/holodeck/internal/lifecycle"
@@ -36,7 +37,7 @@ func NewWithLifecycle(p *policy.Policy, certificate tls.Certificate, clientCAs *
 		return nil, errors.New("policy, server certificate and client CA are required")
 	}
 	tlsConfig := &tls.Config{Certificates: []tls.Certificate{certificate}, ClientCAs: clientCAs.Clone(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS13}
-	g := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxMessageBytes), grpc.MaxSendMsgSize(maxMessageBytes), grpc.UnaryInterceptor(authenticate(p)))
+	g := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.MaxRecvMsgSize(maxMessageBytes), grpc.MaxSendMsgSize(maxMessageBytes), grpc.ConnectionTimeout(5*time.Second), grpc.MaxConcurrentStreams(16), grpc.ChainUnaryInterceptor(authenticate(p), boundCalls(32, 45*time.Second)))
 	v1.RegisterHolodeckServiceServer(g, &service{policy: p, lifecycle: l})
 	return g, nil
 }
@@ -89,5 +90,25 @@ func toProto(a policy.Action) v1.Action {
 		return v1.Action_ACTION_CANCEL_OPERATION
 	default:
 		return v1.Action_ACTION_UNSPECIFIED
+	}
+}
+
+// Bound authenticated control-plane concurrency across connections; accepted
+// asynchronous commands retain supervisor-owned execution deadlines.
+func boundCalls(limit int, budget time.Duration) grpc.UnaryServerInterceptor {
+	gate := make(chan struct{}, limit)
+	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if e := ctx.Err(); e != nil {
+			return nil, status.FromContextError(e).Err()
+		}
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		default:
+			return nil, status.Error(codes.ResourceExhausted, "control plane busy")
+		}
+		ctx, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		return handler(ctx, req)
 	}
 }

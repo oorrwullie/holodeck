@@ -1,4 +1,5 @@
 {
+  "capacity": {"max_active":2,"cpu_millicores":4000,"memory_bytes":3221225472,"disk_bytes":1610612736,"pids":384},
   "profiles": [{
     "id": "go-postgres17-workspace-v1",
     "runtime": "docker",

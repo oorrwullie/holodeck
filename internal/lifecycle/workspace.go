@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/oorrwullie/holodeck/internal/runtime"
@@ -14,7 +15,12 @@ func (s *Service) WorkspaceEnabled() bool { return s.ExecutionEnabled() && s.wor
 func (r Record) sameEpoch(obs runtime.Observation) bool {
 	return r.Intent.Profile.WorkspaceTTLSeconds == 0 || (r.RunEpoch != "" && r.RunEpoch == obs.RunEpoch)
 }
-func (r Record) expired(now time.Time) bool { return r.ExpiresAt != 0 && now.Unix() >= r.ExpiresAt }
+func (r Record) expired(now time.Time) bool {
+	if r.ExpiresAt != 0 {
+		return now.Unix() >= r.ExpiresAt
+	}
+	return r.ExecutionID == "" && r.UnusedExpiresAt != 0 && now.Unix() >= r.UnusedExpiresAt
+}
 
 // expire is internal lifetime enforcement, not a consumer grant. Never delete
 // an unknown or mismatched runtime resource. Caller holds the service gate.
@@ -32,10 +38,37 @@ func (s *Service) expire(ctx context.Context, r Record) (Record, error) {
 		}
 		return s.save(r, Retired)
 	}
-	if s.cleanupExecution(ctx, r) {
+	// A transient control-plane failure is not proof of either absence or
+	// mismatch. Preserve the durable retirement intent for the next sweep.
+	b := s.backends[r.Intent.Profile.Runtime]
+	if b == nil {
+		return Record{}, runtime.ErrUnavailable
+	}
+	obs, e := b.Inspect(ctx, r.Intent, r.BackendID)
+	if errors.Is(e, runtime.ErrNotFound) {
 		return s.save(r, Retired)
 	}
-	return s.save(r, Quarantined)
+	if unsafeObservation(e) || (e == nil && (runtime.Verify(r.Intent, obs) != nil || obs.BackendID != r.BackendID)) {
+		return s.save(r, Quarantined)
+	}
+	if e != nil {
+		return Record{}, e
+	}
+	e = b.Retire(ctx, r.Intent, obs)
+	if unsafeObservation(e) {
+		return s.save(r, Quarantined)
+	}
+	if e != nil {
+		return Record{}, e
+	}
+	_, e = b.Inspect(ctx, r.Intent, r.BackendID)
+	if errors.Is(e, runtime.ErrNotFound) {
+		return s.save(r, Retired)
+	}
+	if unsafeObservation(e) || e == nil {
+		return s.save(r, Quarantined)
+	}
+	return Record{}, e
 }
 
 // SweepExpired runs independently of caller traffic. Active commands have
@@ -53,15 +86,20 @@ func (s *Service) SweepExpired(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var result error
 	for _, r := range rs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if r.expired(time.Now()) && r.State != Executing {
+		if (r.expired(time.Now()) || (r.Intent.Profile.WorkspaceTTLSeconds != 0 && !s.WorkspaceEnabled())) && r.State != Executing {
 			if _, err := s.expire(ctx, r); err != nil {
-				return err
+				result = errors.Join(result, err)
+			}
+		} else if r.State == Retiring {
+			if _, err := s.reconcile(ctx, r); err != nil {
+				result = errors.Join(result, err)
 			}
 		}
 	}
-	return nil
+	return result
 }

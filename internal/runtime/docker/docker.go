@@ -173,7 +173,7 @@ func desired(i runtime.Intent) (createConfig, error) {
 	if !idPattern.MatchString(i.Identity.SandboxID) || !idPattern.MatchString(i.Identity.OperationID) || i.Identity.Generation != 1 || p.Runtime != "docker" || p.ID != i.Identity.ProfileID || !strings.HasPrefix(p.ImageDigest, "sha256:") || !backendPattern.MatchString(strings.TrimPrefix(p.ImageDigest, "sha256:")) || p.MemoryBytes < 32*mib || p.MemoryBytes > 1<<40 || p.DiskBytes < 32*mib || p.DiskBytes > 1<<40 || p.CPUMillicores == 0 || p.PIDs == 0 {
 		return createConfig{}, runtime.ErrProfileMismatch
 	}
-	c := createConfig{config: config{Image: p.ImageDigest, User: "10001:10001", WorkingDir: "/workspace", Entrypoint: []string{"/bin/sleep"}, Cmd: []string{"infinity"}, Labels: labels(i.Identity), NetworkDisabled: true, Healthcheck: &healthcheck{Test: []string{"NONE"}}}}
+	c := createConfig{config: config{Image: p.ImageDigest, User: "10001:10001", WorkingDir: "/workspace", Entrypoint: []string{"/bin/sleep"}, Cmd: []string{fmt.Sprint(runtime.DisposableIdleSeconds + uint64(p.MaxExecutionSeconds) + runtime.DisposableCleanupSeconds)}, Labels: labels(i.Identity), NetworkDisabled: true, Healthcheck: &healthcheck{Test: []string{"NONE"}}}}
 	// Bound workspace lifetime at the runtime too, even if the supervisor is down.
 	if p.WorkspaceTTLSeconds != 0 {
 		if p.WorkspaceTTLSeconds > 86400 || p.WorkspaceTTLSeconds < p.MaxExecutionSeconds || p.FixedCommand != "" {

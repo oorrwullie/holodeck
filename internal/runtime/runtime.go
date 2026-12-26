@@ -73,6 +73,10 @@ type Backend interface {
 // on complete normal outcomes. Implementations must never run argv on host.
 const MaxInputBytes = 512 << 10
 
+// Fixed supervisor-owned disposable provisioning and PID 1 lifetime bounds.
+const DisposableIdleSeconds = 300
+const DisposableCleanupSeconds = 60
+
 type Executor interface {
 	Execute(context.Context, Intent, Observation, []string, []byte) (ExecutionResult, error)
 }
@@ -80,4 +84,14 @@ type ExecutionResult struct {
 	ExitCode       int32
 	Stdout, Stderr []byte
 	Truncated      bool
+}
+
+// Inventory is a bounded, read-only discrepancy check over the dedicated
+// runtime namespace. Metadata and labels are never sufficient for mutation.
+type InventoryItem struct {
+	Identity  Identity
+	BackendID string
+}
+type InventoryReader interface {
+	Inventory(context.Context) ([]InventoryItem, error)
 }

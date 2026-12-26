@@ -41,3 +41,5 @@ Go workspaces and disposable validation use [sealed offline dependency artifacts
 Agents can use the [MCP bridge](docs/mcp.md) over stdio or explicitly configured private mTLS HTTP.
 
 For database-backed development use the separate [PostgreSQL workspace profile](docs/postgres-workspaces.md).
+
+See [operational hardening](docs/operations.md) for aggregate host budgets, inventory checks, leases and offline maintenance.

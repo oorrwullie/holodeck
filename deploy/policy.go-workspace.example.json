@@ -1,4 +1,5 @@
 {
+  "capacity": {"max_active":2,"cpu_millicores":2000,"memory_bytes":2147483648,"disk_bytes":805306368,"pids":256},
   "profiles": [{
     "id": "go-workspace-v2",
     "runtime": "docker",

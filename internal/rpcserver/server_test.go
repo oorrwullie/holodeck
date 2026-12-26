@@ -161,3 +161,33 @@ func TestNewRequiresSecurityInputs(t *testing.T) {
 		t.Fatal("missing TLS and policy accepted")
 	}
 }
+
+func TestControlPlaneAdmissionAndDeadline(t *testing.T) {
+	intercept := boundCalls(1, 50*time.Millisecond)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, e := intercept(context.Background(), nil, nil, func(ctx context.Context, _ any) (any, error) {
+			if _, ok := ctx.Deadline(); !ok {
+				t.Error("missing deadline")
+			}
+			close(started)
+			<-release
+			return nil, nil
+		})
+		done <- e
+	}()
+	<-started
+	if _, e := intercept(context.Background(), nil, nil, func(context.Context, any) (any, error) { t.Error("overload reached handler"); return nil, nil }); status.Code(e) != codes.ResourceExhausted {
+		t.Fatal(e)
+	}
+	close(release)
+	if e := <-done; e != nil {
+		t.Fatal(e)
+	}
+	_, e := intercept(context.Background(), nil, nil, func(ctx context.Context, _ any) (any, error) { <-ctx.Done(); return nil, ctx.Err() })
+	if e != context.DeadlineExceeded {
+		t.Fatal(e)
+	}
+}
