@@ -5,6 +5,9 @@ ARG GO_BASE
 FROM ${GO_BASE}
 USER 0:0
 COPY jj /usr/local/bin/jj
+COPY jj-workspace-init.sh /usr/local/bin/holodeck-jj-init
+RUN chmod 0555 /usr/local/bin/holodeck-jj-init
+ENV JJ_CONFIG=/workspace/.holodeck-jj-config
 RUN chmod 0555 /usr/local/bin/jj && test "$(jj --version)" = 'jj 0.48.0'
 COPY holodeck-workspace /holodeck-workspace
 COPY deps/ /opt/holodeck/dependencies/
