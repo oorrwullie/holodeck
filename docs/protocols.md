@@ -11,9 +11,11 @@ These protocols govern operators and agents using Holodeck. They do not grant au
 7. **Export and verify.** Use authorized transfer/checkpoint mechanisms. Review candidate changes and independent validation evidence before external publication. Jujutsu operation recovery is not a substitute for durable filesystem checkpoints or independent evidence.
 8. **Orient before acting.** Read these protocols and the applicable workspace and capability contracts. If a required capability is missing, report the blocker rather than bypassing it.
 
+9. **Use the shared gateway.** ChatGPT accesses self-hosted capabilities through the existing owner-private McDonald’s Cupcake Party Site and installed MCP plugin. Add namespaced adapters with independent upstream grants and credentials; never create additional Sites or plugins, change audience, or remove other integrations without explicit authorization.
+
 ## Transition
 
-The existing project onboarding implementation still restores a shallow Git repository and documents local Git operations. Jujutsu 0.48.0 was the version used in the prior disposable development experiment; production image integration, initialization, export compatibility and acceptance remain pending. Do not advertise existing profiles as Jujutsu-enabled or silently fall back to Git development. Existing fixed validation helpers may use Git internally to verify source identities; they are not interactive development workflows.
+The new project runner restores an exact shallow repository, initializes pinned Jujutsu 0.48.0 in the versioned workspace profile, and supports candidate bundle and checkpoint export through reviewed compatibility helpers. Local shallow-checkpoint behavior has been verified; physical host and live agent acceptance remain pending. Older profiles are not Jujutsu-enabled. Do not advertise existing profiles as Jujutsu-enabled or silently fall back to Git development. Existing fixed validation helpers may use Git internally to verify source identities; they are not interactive development workflows.
 
 See [architecture](architecture.md), [workspace semantics](workspaces.md), [project development](project-development.md), and [MCP](mcp.md).
 

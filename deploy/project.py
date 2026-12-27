@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 MAX_CHECKPOINT = 512 << 10
-WORKSPACE = "go-project-workspace"
+WORKSPACE = "go-project-jj-workspace"
 VALIDATOR = "go-project-validation"
 POSTGRES_VALIDATOR = "go-project-postgres-validation"
 POSTGRES_PROFILE = "go-postgres17-offline-v1"
@@ -98,6 +98,13 @@ def policy(a):
     if len(set(images))!=len(images):
         raise ValueError("separate workspace and validator images required")
     obj=json.loads((HERE/"policy.go-project.example.json").read_text())
+    kind = getattr(a, "workspace_kind", "go")
+    if kind not in ("go", "postgres"):
+        raise ValueError("invalid workspace kind")
+    workspace_profile = "go-jj-project-v1" if kind == "go" else "go-postgres17-jj-project-v1"
+    obj["profiles"][0]["id"] = workspace_profile
+    obj["capabilities"][0] = {"name":WORKSPACE,"profile_id":workspace_profile}
+    obj["principals"][0]["grants"][0]["capability"] = WORKSPACE
     if pg_image is not None:
         obj["profiles"].append({**obj["profiles"][1],
                                 "id":"go-postgres17-offline-project-v1",
@@ -107,7 +114,13 @@ def policy(a):
         obj["principals"][0]["grants"].append({**obj["principals"][0]["grants"][1],"capability":POSTGRES_VALIDATOR})
     for p, image in zip(obj["profiles"], images):
         p["image_digest"]=image
-    obj["principals"][0]["certificate_sha256"]=[a.client_fingerprint]
+    fingerprints = [a.client_fingerprint]
+    onboarding = getattr(a, "onboarding_client_fingerprint", None)
+    if onboarding is not None:
+        if not hexid(onboarding,64) or onboarding == "0"*64 or onboarding == a.client_fingerprint:
+            raise ValueError("distinct dedicated onboarding certificate fingerprint required")
+        fingerprints.append(onboarding)
+    obj["principals"][0]["certificate_sha256"] = fingerprints
     fd=os.open(a.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,"w") as f:
         json.dump(obj,f,indent=2)
@@ -167,6 +180,8 @@ class Workflow:
         return self.done(self.call("run-workspace",self.sid,"1",self.a.session+"-"+key,*argv),key,self.sid)
 
     def open(self,obj,cp):
+        if len(obj["commit"]) != 40:
+            raise ValueError("Jujutsu profile currently requires SHA-1 Git identities")
         raw=self.call("open-workspace",self.a.session,WORKSPACE)
         self.record("workspace.json",raw)
         w=json.loads(raw)
@@ -181,6 +196,11 @@ class Workflow:
         identity=json.loads(base64.b64decode(original["stdout"],validate=True))
         if identity!={"commit":obj["commit"],"tree":obj["tree"],"bundle_sha256":obj["checkpoint_sha256"],"repository":"project"}:
             raise RuntimeError("restore result mismatch")
+        initialized=self.step("jj-init","/usr/local/bin/holodeck-jj-init","project",obj["commit"])
+        jj_identity=json.loads(base64.b64decode(initialized["stdout"],validate=True))
+        if jj_identity!={"base":obj["commit"],"repository":"project","workflow":"jj"}:
+            raise RuntimeError("Jujutsu initialization identity mismatch")
+        print(json.dumps({"workspace_ready":True,"sandbox_id":self.sid,"generation":1,"workflow":"jj"}),flush=True)
 
     def accept(self,obj,cp):
         self.step("warm-test","/bin/sh","-c","cd /workspace/project && go test -count=1 ./...")
@@ -243,6 +263,8 @@ def main():
     for name in ("workspace-image","validator-image","client-fingerprint","output"):
         pol.add_argument("--"+name,required=True)
     pol.add_argument("--postgres-validator-image")
+    pol.add_argument("--onboarding-client-fingerprint")
+    pol.add_argument("--workspace-kind",choices=("go","postgres"),default="go")
     for action in ("open","accept"):
         q=sub.add_parser(action)
         for name in ("client","dependencies","project","report"):
