@@ -1,5 +1,7 @@
 # Holodeck
 
+![Holodeck — amber grid in standby mode](docs/assets/holodeck-banner.svg)
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 **A place for agents to build, experiment, and prove their work.**
