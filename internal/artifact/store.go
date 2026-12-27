@@ -8,17 +8,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sync"
 	"strings"
+	"sync"
 )
 
 // Store is temporary local storage pending Cairn. One trusted supervisor
 // owns the directory exclusively. It must not be accessible to sandboxes.
 type Store struct {
-	root string
-	maxFile int64
+	root     string
+	maxFile  int64
 	maxTotal int64
-	mu sync.Mutex
+	mu       sync.Mutex
 }
 
 func NewStore(root string, maxFile, maxTotal int64) (*Store, error) {
@@ -83,6 +83,22 @@ func (s *Store) Put(ctx context.Context, owner string, expected Identity, src io
 	if err != nil {
 		return err
 	}
+	// Reconcile a repeated identity before allocating capacity. Both the
+	// stored and newly supplied byte streams must verify; do not overwrite.
+	existing, err := s.Open(owner, expected.SHA256)
+	if err == nil {
+		defer existing.Close()
+		if err := CopyVerified(ctx, io.Discard, existing, expected, s.maxFile); err != nil {
+			return err
+		}
+		if err := CopyVerified(ctx, io.Discard, src, expected, s.maxFile); err != nil {
+			return err
+		}
+		return s.syncDirectory()
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	remaining := s.maxTotal
 	for _, entry := range entries {
 		info, err := entry.Info()
@@ -115,9 +131,17 @@ func (s *Store) Put(ctx context.Context, owner string, expected Identity, src io
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	// Link publishes the staged immutable bytes without replacing an existing entry.
+	if err := os.Link(f.Name(), path); err != nil {
 		return err
 	}
+	if err := os.Remove(f.Name()); err != nil {
+		return err
+	}
+	return s.syncDirectory()
+}
+
+func (s *Store) syncDirectory() error {
 	dir, err := os.Open(s.root)
 	if err != nil {
 		return err
@@ -133,5 +157,21 @@ func (s *Store) Open(owner, digest string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(path)
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() || before.Size() > s.maxFile {
+		return nil, ErrIntegrity
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) || !after.Mode().IsRegular() || after.Size() > s.maxFile {
+		f.Close()
+		return nil, ErrIntegrity
+	}
+	return f, nil
 }

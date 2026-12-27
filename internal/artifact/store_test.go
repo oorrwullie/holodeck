@@ -56,3 +56,35 @@ func TestStore(t *testing.T) {
 	}
 	f.Close()
 }
+
+func TestRepeatedIdentityDoesNotConsumeCapacityOrOverwrite(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "artifacts")
+	s, err := NewStore(root, 5, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	id := identity("hello")
+	for i := 0; i < 2; i++ {
+		if err := s.Put(ctx, "alice", id, strings.NewReader("hello")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Put(ctx, "alice", id, strings.NewReader("other")); err == nil {
+		t.Fatal("invalid replay accepted")
+	}
+	path, err := s.path("alice", id.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, "alice", id, strings.NewReader("hello")); err == nil {
+		t.Fatal("corrupted publication replaced silently")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || string(raw) != "other" {
+		t.Fatal("unexpected replacement", err)
+	}
+}

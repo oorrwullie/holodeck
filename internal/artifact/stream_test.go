@@ -18,11 +18,11 @@ func identity(data string) Identity {
 
 func TestCopyVerified(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		input string
+		name     string
+		input    string
 		expected Identity
-		limit int64
-		ok bool
+		limit    int64
+		ok       bool
 	}{
 		{"valid", "abc", identity("abc"), 3, true},
 		{"empty", "", identity(""), 1, true},

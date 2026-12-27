@@ -15,7 +15,7 @@ var ErrIntegrity = errors.New("artifact integrity mismatch")
 // Identity describes exact immutable bytes, not an authorization credential.
 type Identity struct {
 	SHA256 string
-	Size int64
+	Size   int64
 }
 
 // CopyVerified streams exact bytes to private staging storage. The caller
