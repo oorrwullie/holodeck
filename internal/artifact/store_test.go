@@ -1,0 +1,58 @@
+package artifact
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestStore(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "artifacts")
+	s, err := NewStore(root, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	id := identity("hello")
+	if err := s.Put(ctx, "alice", id, strings.NewReader("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open("bob", id.SHA256); !os.IsNotExist(err) {
+		t.Fatalf("cross-owner access: %v", err)
+	}
+	f, err := s.Open("alice", id.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("unexpected artifact: %q %v", data, err)
+	}
+	bad := identity("abc")
+	if err := s.Put(ctx, "alice", bad, strings.NewReader("abd")); err == nil {
+		t.Fatal("corruption accepted")
+	}
+	if _, err := s.Open("alice", bad.SHA256); !os.IsNotExist(err) {
+		t.Fatalf("failed transfer published: %v", err)
+	}
+	if err := s.Put(ctx, "alice", identity("123456"), strings.NewReader("123456")); err == nil {
+		t.Fatal("aggregate capacity exceeded")
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected storage entries: %v %v", entries, err)
+	}
+	reopened, err := NewStore(root, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err = reopened.Open("alice", id.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}
