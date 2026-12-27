@@ -1,5 +1,7 @@
 # Holodeck
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 **A place for agents to build, experiment, and prove their work.**
 
 Holodeck is self-hosted infrastructure for AI agent development and execution. It gives agents isolated sandboxes and reusable development workspaces, while keeping control of your infrastructure in your hands.
@@ -66,3 +68,7 @@ Jujutsu is the required target development workflow; image integration and accep
 ## Contributing
 
 Interested in safer agent execution, reproducible development or infrastructure engineering? Contributions, thoughtful questions and real-world feedback are welcome. Start with [the contribution guide](CONTRIBUTING.md) and [open issues](https://github.com/oorrwullie/holodeck/issues).
+
+## License
+
+Holodeck is licensed under the [Apache License 2.0](LICENSE).
