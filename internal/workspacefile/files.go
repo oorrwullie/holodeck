@@ -333,7 +333,20 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 		if e != nil {
 			return e
 		}
-		data := make([]byte, 0, m.File.Size)
+		var token [16]byte
+		if _, e = rand.Read(token[:]); e != nil {
+			return e
+		}
+		tmp := path.Join(dir, "tmp-"+hex.EncodeToString(token[:]))
+		f, e := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		defer root.Remove(tmp)
+		defer f.Close()
+		h := sha256.New()
+		w := io.MultiWriter(f, h)
+		total := 0
 		for i := 0; i < m.File.Chunks(); i++ {
 			if e = ctx.Err(); e != nil {
 				return e
@@ -343,12 +356,29 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 			if e != nil || len(chunk) != n {
 				return transfer.ErrIntegrity
 			}
-			data = append(data, chunk...)
+			if _, e = w.Write(chunk); e != nil {
+				return e
+			}
+			total += len(chunk)
 		}
-		if len(data) != m.File.Size || transfer.Digest(data) != m.File.SHA256 {
+		if total != m.File.Size || hex.EncodeToString(h.Sum(nil)) != m.File.SHA256 {
 			return transfer.ErrIntegrity
 		}
-		if e = atomicFile(root, dir, m.Path, data, m.File.Executable); e != nil {
+		if m.File.Executable {
+			if e = f.Chmod(0700); e != nil {
+				return e
+			}
+		}
+		if e = f.Close(); e != nil {
+			return e
+		}
+		if e = root.MkdirAll(path.Dir(m.Path), 0700); e != nil {
+			return e
+		}
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		if e = root.Rename(tmp, m.Path); e != nil {
 			return e
 		}
 		// Commit already happened; failure to reclaim stage is not a false failed write.
