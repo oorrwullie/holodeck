@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"strings"
 )
 
 // Store is temporary local storage pending Cairn. One trusted supervisor
@@ -33,6 +34,26 @@ func NewStore(root string, maxFile, maxTotal int64) (*Store, error) {
 	}
 	if !info.IsDir() || info.Mode().Perm() != 0700 {
 		return nil, errors.New("artifact directory must be private")
+	}
+	// Exclusive supervisor ownership is required before opening the store.
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".staging-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("unexpected staging entry")
+		}
+		if err := os.Remove(filepath.Join(root, entry.Name())); err != nil {
+			return nil, err
+		}
 	}
 	return &Store{root: root, maxFile: maxFile, maxTotal: maxTotal}, nil
 }
