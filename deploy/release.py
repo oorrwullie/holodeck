@@ -17,8 +17,11 @@ BINARIES = (
     "holodeck-accept",
 )
 ASSETS = (
-    "README.md",
+    "README.md", "AGENTS.md", "docs/protocols.md", "docs/architecture.md",
     "deploy/Dockerfile.probe", "deploy/Dockerfile.go-workspace",
+    "deploy/Dockerfile.go-jj-workspace", "deploy/Dockerfile.go-postgres-jj-workspace",
+    "deploy/jj-workspace-init.sh", "deploy/jj-workspace-export.sh", "deploy/prepare_jj.py", "deploy/verify-jj-workspace.sh", "deploy/verify-jj-checkpoint.sh",
+    "docs/jujutsu-workspaces.md",
     "deploy/Dockerfile.go-validation", "deploy/Dockerfile.go-postgres-base",
     "deploy/Dockerfile.go-postgres-workspace", "deploy/Dockerfile.go-postgres-validation", "deploy/holodeck.service",
     "deploy/policy.acceptance.example.json", "deploy/policy.workspace.example.json",

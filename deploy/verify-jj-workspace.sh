@@ -2,7 +2,7 @@
 # Run inside a fresh disposable jj-enabled workspace, never on the host.
 set -eu
 test "$(id -u)" = 10001
-test "$(jj --version)" = 'jj 0.48.0'
+jj --version | grep -Eq '^jj 0\.48\.0(-[0-9a-f]+)?$'
 cd /workspace
 test ! -e jj-acceptance
 mkdir jj-acceptance
@@ -17,16 +17,9 @@ jj new
 candidate="$(jj log --no-graph -r '@-' -T commit_id)"
 test "$candidate" != "$base"
 jj bookmark create acceptance -r "$candidate"
-jj git export
-test "$(git rev-parse refs/heads/acceptance)" = "$candidate"
-test "$(git show "$candidate:fixture.txt")" = accepted
-tree="$(git rev-parse "$candidate^{tree}")"
 jj bookmark delete acceptance
 jj undo
 test "$(jj log --no-graph -r acceptance -T commit_id)" = "$candidate"
-jj git export
-test "$(git rev-parse refs/heads/acceptance)" = "$candidate"
-test "$(git rev-parse "$candidate^{tree}")" = "$tree"
-git bundle create /workspace/jj-acceptance.bundle refs/heads/acceptance "^$base"
+holodeck-jj-export jj-acceptance "$base" "$candidate" jj-acceptance.bundle
+test "$(git show "$candidate:fixture.txt")" = accepted
 git bundle verify /workspace/jj-acceptance.bundle
-printf 'base=%s\ncommit=%s\ntree=%s\n' "$base" "$candidate" "$tree"

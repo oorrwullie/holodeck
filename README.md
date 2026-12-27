@@ -4,6 +4,10 @@ A secure, self-hosted sandbox service for reproducible agent execution and persi
 
 **Status: workbench implementation.** Authenticated discovery, opt-in sandbox lifecycle, disposable non-interactive execution tickets and reusable development workspaces are implemented. Execution remains disabled by default. The Docker adapter has protocol-fixture coverage, not live-host acceptance. Do not deploy for untrusted workloads yet.
 
+## Orientation
+
+Agents and operators must read the [Holodeck Protocols](docs/protocols.md) before using the service. See [agent orientation](AGENTS.md).
+
 ## Development
 
 Go 1.26 or later.
@@ -53,4 +57,4 @@ for the ARM64/AMD64 package, deterministic synthetic fixture, combined policy
 and staged CLI-to-MCP acceptance suite. A passing automated report is not a
 production deployment or substitute for independent host acceptance.
 
-For real Go projects, see [checkpoint-only onboarding and project acceptance](docs/project-development.md). This uses exact shallow Git restoration, private sealed dependencies and fixed project-sized workspace profiles.
+For real Go projects, see [checkpoint-only onboarding and project acceptance](docs/project-development.md). This uses exact shallow source restoration, pinned [Jujutsu workspaces](docs/jujutsu-workspaces.md), private sealed dependencies and fixed project-sized workspace profiles.

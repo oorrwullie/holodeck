@@ -44,8 +44,8 @@ version. No native Git bundle of the repository history is needed.
 
 ## 2. Operator-owned project profile
 
-Build a reviewed Go/PostgreSQL workspace image and ordinary offline validation
-image with the **same sealed artifact** using the existing Dockerfiles and
+Build a reviewed Jujutsu Go workspace image (or the Jujutsu Go/PostgreSQL workspace image for database projects) and ordinary offline validation
+image with the **same sealed artifact** using the separate Jujutsu Dockerfiles in [Jujutsu workspaces](jujutsu-workspaces.md) and
 [PostgreSQL](postgres-workspaces.md)/[dependency](dependencies.md) runbooks.
 For database-aware independent validation, also build the separate image
 from `deploy/Dockerfile.go-postgres-validation` using the same reviewed Go/PostgreSQL
@@ -76,15 +76,15 @@ python3 deploy/project.py policy --workspace-image "$WORKSPACE_IMAGE_ID" \
   --output /private/project-policy.json
 ```
 
+For projects needing PostgreSQL, pass `--workspace-kind postgres` and supply the reviewed PostgreSQL Jujutsu workspace image. The default is the plain Go Jujutsu profile.
 To enable the additional independent database profile, include
 `--postgres-validator-image "$POSTGRES_VALIDATOR_IMAGE_ID"` during policy generation.
 All three images must be distinct. The added fixed profile has the same
 resource ceilings and a provisional 30-minute deadline.
 
-This policy uses separate `go-project-workspace` and
+This policy uses separate `go-project-jj-workspace` and
 `go-project-validation` capabilities; the latter is still the fixed ordinary
-Go checkpoint algorithm, not PostgreSQL evidence. The workspace provides
-PostgreSQL for projects that need it. The one-slot capacity intentionally
+Go checkpoint algorithm, not PostgreSQL evidence. The PostgreSQL workspace selection provides the local fixture for projects that need it. The one-slot capacity intentionally
 requires explicitly retiring a warm workspace before submitting a separate
 disposable validator. For simultaneous warm and independent validation use
 a separately reviewed aggregate policy appropriate to the physical host.
@@ -109,8 +109,8 @@ python3 deploy/project.py open --authorized-host \
 
 The report directory must not exist. The runner verifies the project and
 sealed artifact, opens the stable session, uploads the exact bounded
-checkpoint, and invokes the image-local restore helper using the independent
-commit/tree/digest. The authorized agent can then use the returned sandbox ID,
+checkpoint, invokes the image-local restore helper using the independent
+commit/tree/digest, and initializes Jujutsu before reporting the workspace ready. The authorized agent can then use the returned sandbox ID,
 generation and session identity through the existing MCP tools. Do not share
 client credentials with the agent or the workspace.
 
@@ -131,20 +131,24 @@ corresponding existing `holodeck_run` argv is:
 ```
 
 Use stable step IDs and poll the durable operation. The helper returns the
-restored identities. Local Git edits, commits and tests continue normally. Configure a synthetic
-local commit author in the restored repository when necessary; never copy the
-operator's Git configuration or credentials.
-Git publication remains trusted-consumer work. To export new Git commits,
-rather than transmitting all history, create an incremental bundle after
-committing the change:
+restored identities. Then initialize using the image-local `/usr/local/bin/holodeck-jj-init project BASE_COMMIT`
+operation and verify its reported identity before editing. This profile supports
+SHA-1 Git commit identities. Use Jujutsu for local edits, history and recovery.
+Never copy operator Git configuration or credentials. Publication remains
+trusted-consumer work. Select a candidate with Jujutsu and export using the
+compatibility helper (no interactive Git):
 
 ```sh
-git -C /workspace/project bundle create /workspace/changes.bundle refs/heads/main "^$BASE_COMMIT"
+cd /workspace/project
+jj describe -m "Reviewed change"
+jj new
+CANDIDATE=$(jj log --no-graph -r @- -T commit_id)
+/usr/local/bin/holodeck-jj-export project "$BASE_COMMIT" "$CANDIDATE" changes.bundle
 ```
 
-Download and verify the whole file using the CLI or MCP stat/chunk reads.
+The helper reports full commit/tree identity, bookmark and SHA-256. Download and verify the whole file using the trusted CLI (or existing stat/chunk reads where needed).
 In the original trusted repository, with the reviewed base present, run
-`git bundle verify changes.bundle` and fetch to a **new review branch**, never
+`git bundle verify changes.bundle` and fetch to a **new review branch** using the reported `refs/heads/<bookmark>` from the bundle, never
 directly over the current branch. Review source and independent evidence
 before any authorized publication. A full standalone Git bundle of a shallow
 checkout may omit essential parents and is not supported as a replacement
@@ -160,7 +164,7 @@ session/report, plus:
 --verifier /private/staged/bin/holodeck-checkpoint --suite smiddy-postgres
 ```
 
-Use `--suite go` for ordinary Go only. Use `--suite postgres` for a generic
+Use `--suite go` for ordinary Go only. PostgreSQL acceptance requires the PostgreSQL Jujutsu workspace and the distinct database validator. Use `--suite postgres` for a generic
 Go/PostgreSQL project (`smiddy-postgres` remains an alias). The PostgreSQL
 suite runs warm ordinary Go tests, starts/verifies the workspace-local
 PostgreSQL fixture and runs the fixed all-package race suite, serializing
