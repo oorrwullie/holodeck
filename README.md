@@ -47,6 +47,18 @@ flowchart TD
 
 A typical workflow is to discover authorized capabilities, develop in a workspace, export a checkpoint, validate it independently and publish through a trusted external consumer. Publication authority remains outside the sandbox.
 
+## Engineering by design
+
+Holodeck is as much about what an agent **should not** control as what it can accomplish. Its design choices are worth exploring:
+
+- **Why not just use CI?** Development is an ongoing activity; validation is a separate responsibility. [Explore the distinction](docs/engineering-rationale.md#why-a-dedicated-environment).
+- **Why keep a workspace but throw away a sandbox?** Continuity and disposability solve different problems. [Explore resource lifecycles](docs/engineering-rationale.md#why-two-resource-lifecycles).
+- **Why Jujutsu instead of interactive Git?** Local revision and recovery need not grant remote publication authority. [Explore the development workflow](docs/engineering-rationale.md#why-jujutsu-rather-than-interactive-git).
+- **Who decides what an agent can do?** The occupant never controls the safety protocols. [Explore the trust boundary](docs/engineering-rationale.md#why-keep-authority-outside).
+- **Can an agent prove its own work?** Independent validation needs independent inputs and authority. [Explore reproducible verification](docs/engineering-rationale.md#why-validate-outside-the-development-workspace).
+
+Read the full [engineering rationale](docs/engineering-rationale.md) for the design choices, trade-offs and remaining acceptance gates.
+
 ## Getting started
 
 Holodeck is written in Go. Start with the [installation and development guide](docs/getting-started.md), then explore the [project onboarding workflow](docs/project-development.md).
