@@ -425,18 +425,46 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 		if b.Tree != args[4] {
 			return transfer.ErrIntegrity
 		}
-		data, e := b.Encode()
-		if e != nil {
-			return e
-		}
 		if e = root.MkdirAll(dir, 0700); e != nil {
 			return e
 		}
-		if e = atomicFile(root, dir, args[5], data, false); e != nil {
+		var token [16]byte
+		if _, e = rand.Read(token[:]); e != nil {
+			return e
+		}
+		tmp := path.Join(dir, "tmp-"+hex.EncodeToString(token[:]))
+		file, e := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		defer func() { _ = root.Remove(tmp) }()
+		h := sha256.New()
+		e = b.EncodeTo(io.MultiWriter(file, h))
+		st, statErr := file.Stat()
+		closeErr := file.Close()
+		if e != nil {
+			return e
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		if st.Size() > transfer.MaxFile {
+			return transfer.ErrInvalid
+		}
+		if e = root.MkdirAll(path.Dir(args[5]), 0700); e != nil {
+			return e
+		}
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		if e = root.Rename(tmp, args[5]); e != nil {
 			return e
 		}
 		_ = root.RemoveAll(dir)
-		return json.NewEncoder(out).Encode(transfer.File{Size: len(data), SHA256: transfer.Digest(data)})
+		return json.NewEncoder(out).Encode(transfer.File{Size: int(st.Size()), SHA256: hex.EncodeToString(h.Sum(nil))})
 	default:
 		return fmt.Errorf("%w: unknown operation", transfer.ErrInvalid)
 	}
