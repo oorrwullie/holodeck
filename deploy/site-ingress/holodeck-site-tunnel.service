@@ -1,0 +1,18 @@
+[Unit]
+Description=Temporary Holodeck Site ingress SSH tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=holodeck-site-tunnel
+ExecStart=/usr/bin/ssh -F /dev/null -NT -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/holodeck-site-tunnel/known_hosts -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i /etc/holodeck-site-tunnel/id_ed25519 -L 127.0.0.1:9445:127.0.0.1:9445 holodeck-site-tunnel@192.168.68.85
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -114,7 +114,13 @@ def policy(a):
         obj["principals"][0]["grants"].append({**obj["principals"][0]["grants"][1],"capability":POSTGRES_VALIDATOR})
     for p, image in zip(obj["profiles"], images):
         p["image_digest"]=image
-    obj["principals"][0]["certificate_sha256"]=[a.client_fingerprint]
+    fingerprints = [a.client_fingerprint]
+    onboarding = getattr(a, "onboarding_client_fingerprint", None)
+    if onboarding is not None:
+        if not hexid(onboarding,64) or onboarding == "0"*64 or onboarding == a.client_fingerprint:
+            raise ValueError("distinct dedicated onboarding certificate fingerprint required")
+        fingerprints.append(onboarding)
+    obj["principals"][0]["certificate_sha256"] = fingerprints
     fd=os.open(a.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,"w") as f:
         json.dump(obj,f,indent=2)
@@ -257,6 +263,7 @@ def main():
     for name in ("workspace-image","validator-image","client-fingerprint","output"):
         pol.add_argument("--"+name,required=True)
     pol.add_argument("--postgres-validator-image")
+    pol.add_argument("--onboarding-client-fingerprint")
     pol.add_argument("--workspace-kind",choices=("go","postgres"),default="go")
     for action in ("open","accept"):
         q=sub.add_parser(action)

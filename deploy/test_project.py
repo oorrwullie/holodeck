@@ -47,6 +47,20 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             project.policy(a)
 
+    def test_site_and_onboarding_certs_share_only_project_principal(self):
+        a=SimpleNamespace(workspace_image="sha256:"+"1"*64,validator_image="sha256:"+"2"*64,
+                          client_fingerprint="a"*64,onboarding_client_fingerprint="b"*64,
+                          output=self.root/"scoped.json")
+        project.policy(a)
+        cfg=json.loads(a.output.read_text())
+        self.assertEqual(len(cfg["principals"]),1)
+        self.assertEqual(cfg["principals"][0]["certificate_sha256"],["a"*64,"b"*64])
+        self.assertEqual(cfg["principals"][0]["grants"][0]["capability"],project.WORKSPACE)
+        a.output=self.root/"invalid.json"
+        a.onboarding_client_fingerprint=a.client_fingerprint
+        with self.assertRaises(ValueError):
+            project.policy(a)
+
     def test_opt_in_postgres_policy_requires_distinct_image(self):
         a=SimpleNamespace(workspace_image="sha256:"+"1"*64,validator_image="sha256:"+"2"*64,
                           postgres_validator_image="sha256:"+"3"*64,workspace_kind="postgres",

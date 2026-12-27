@@ -1,0 +1,26 @@
+[Unit]
+Description=Holodeck signed Site relay (temporary ingress)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=holodeck-site-relay
+ExecStart=/usr/local/bin/holodeck-site-relay -address 127.0.0.1:9443 -cert /etc/holodeck-site-relay/client.crt -key /etc/holodeck-site-relay/client.key -ca /etc/holodeck-site-relay/upstream-ca.crt -site-listen 127.0.0.1:9445 -site-cert /etc/holodeck-site-relay/relay.crt -site-key /etc/holodeck-site-relay/relay.key -site-signing-key /etc/holodeck-site-relay/signing.key
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

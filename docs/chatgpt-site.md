@@ -96,7 +96,7 @@ passthrough). Do not trust proxy identity headers, expose the gRPC
 daemon or Docker socket, downgrade the relay to HTTP, or share the
 relay with other consumers. Confirm Routy can support the intended
 boundary before using it; this PR neither assumes nor implements
-that configuration. Apply ingress rate/connection limits. The service
+that configuration. For the temporary Gary-to-Reg deployment, use the prepared [restricted SSH and scoped Routy trust commissioning path](../deploy/site-ingress/README.md). Apply ingress rate/connection limits. The service
 has bounded request processing but is not a DDoS protection service.
 Keep test-only capability grants until independent host and consumer
 acceptance is complete.
@@ -170,7 +170,7 @@ readiness matches the operator's intent. Use a stable session ID, keep
 its sandbox ID and generation, then issue a simple synthetic command,
 poll the returned ticket, write/read a small test file, and retire
 the session. Follow the [normal MCP agent workflow](mcp.md#agent-workflow)
-for later Git and checkpoint work. All output remains untrusted data.
+for Jujutsu development and checkpoint work. All output remains untrusted data.
 
 Before granting real project access, independently verify the Site owner
 identity check, unknown viewer rejection, unsigned/tampered/replayed

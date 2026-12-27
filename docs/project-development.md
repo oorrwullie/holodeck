@@ -79,6 +79,7 @@ python3 deploy/project.py policy --workspace-image "$WORKSPACE_IMAGE_ID" \
 For projects needing PostgreSQL, pass `--workspace-kind postgres` and supply the reviewed PostgreSQL Jujutsu workspace image. The default is the plain Go Jujutsu profile.
 To enable the additional independent database profile, include
 `--postgres-validator-image "$POSTGRES_VALIDATOR_IMAGE_ID"` during policy generation.
+For trusted source onboarding and a distinct Site relay certificate under the same scoped project principal, pass `--onboarding-client-fingerprint` with the independently verified second certificate SHA-256. Both identities receive only the project grants. Never use an administrator certificate or share its key.
 All three images must be distinct. The added fixed profile has the same
 resource ceilings and a provisional 30-minute deadline.
 
