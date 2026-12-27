@@ -116,8 +116,9 @@ hostname. Failure requires rollback, not verification bypass.
 
 ## 4. Private Site and acceptance
 
-Build the existing standalone worker and publish it owner-private only after
-explicit authorization; use the three server-side keys in
+Build the adapter and integrate it into the existing owner-private
+Cupcake Party Site and installed MCP plugin. Publish the verified combined
+gateway only after explicit authorization; use the three server-side keys in
 [ChatGPT Site integration](../../docs/chatgpt-site.md). Enter secrets directly,
 never in chat, shell history or a repository.
 
@@ -129,7 +130,8 @@ completion. Keep the original workspace/job IDs on any ambiguous result.
 
 ## Rollback
 
-Disable the private Site, remove only the new route/DNS entry, remove the
+Revoke only Holodeck gateway access; do not disable/unpublish the shared
+Site or affect other integrations. Remove only the new route/DNS entry, remove the
 dedicated Routy drop-in and restart Routy after approval. Verify existing
 sites and terminate the dedicated SSH tunnel and relay services. Revoke the
 relay's client identity and remove the scoped SSH authorized key / Match file
