@@ -392,11 +392,15 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 			strings.Contains(args[5], "/") || strings.EqualFold(args[5], ".git") || !transfer.ValidDigest(args[4]) {
 			return transfer.ErrInvalid
 		}
-		data, e := readBound(root, args[1], snapshot.MaxEncoded)
+		source, st, e := readRegular(root, args[1])
 		if e != nil {
 			return e
 		}
-		if e = snapshot.Restore(ctx, bytes.NewReader(data), args[2], args[3], args[4], filepath.Join(rootPath, args[5])); e != nil {
+		defer source.Close()
+		if st.Size() > snapshot.MaxEncoded {
+			return transfer.ErrInvalid
+		}
+		if e = snapshot.Restore(ctx, source, args[2], args[3], args[4], filepath.Join(rootPath, args[5])); e != nil {
 			return e
 		}
 		return json.NewEncoder(out).Encode(map[string]string{"commit": args[2], "tree": args[3], "bundle_sha256": args[4], "repository": args[5]})
