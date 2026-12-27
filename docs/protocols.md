@@ -20,3 +20,7 @@ See [architecture](architecture.md), [workspace semantics](workspaces.md), [proj
 ## Behavior before components
 
 Every development increment should be driven by an observable, useful behavior. Tests establish confidence in that behavior; they are not the product. Prefer the smallest complete, usable capability over a collection of individually complete components. Define the real consumer workflow first, implement only what it requires, and demonstrate it end to end. Existing security, independent verification and deployment authorization requirements remain in force.
+
+## Product behavior drives development
+
+Desired useful product behavior drives development; tests confirm that behavior, not drive development. Design and implement the smallest complete consumer workflow, then establish confidence through automated verification and actual use. Passing tests alone does not establish usability. All existing security and verification requirements remain.
