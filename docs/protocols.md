@@ -16,3 +16,7 @@ These protocols govern operators and agents using Holodeck. They do not grant au
 The existing project onboarding implementation still restores a shallow Git repository and documents local Git operations. Jujutsu 0.48.0 was the version used in the prior disposable development experiment; production image integration, initialization, export compatibility and acceptance remain pending. Do not advertise existing profiles as Jujutsu-enabled or silently fall back to Git development. Existing fixed validation helpers may use Git internally to verify source identities; they are not interactive development workflows.
 
 See [architecture](architecture.md), [workspace semantics](workspaces.md), [project development](project-development.md), and [MCP](mcp.md).
+
+## Behavior before components
+
+Every development increment should be driven by an observable, useful behavior. Tests establish confidence in that behavior; they are not the product. Prefer the smallest complete, usable capability over a collection of individually complete components. Define the real consumer workflow first, implement only what it requires, and demonstrate it end to end. Existing security, independent verification and deployment authorization requirements remain in force.
