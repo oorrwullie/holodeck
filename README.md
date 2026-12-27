@@ -1,60 +1,88 @@
 # Holodeck
 
-A secure, self-hosted sandbox service for reproducible agent execution and persistent development workspaces.
+![Holodeck — amber grid in standby mode](docs/assets/holodeck-banner.svg)
 
-**Status: workbench implementation.** Authenticated discovery, opt-in sandbox lifecycle, disposable non-interactive execution tickets and reusable development workspaces are implemented. Execution remains disabled by default. The Docker adapter has protocol-fixture coverage, not live-host acceptance. Do not deploy for untrusted workloads yet.
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-## Orientation
+**A place for agents to build, experiment, and prove their work.**
 
-Agents and operators must read the [Holodeck Protocols](docs/protocols.md) before using the service. See [agent orientation](AGENTS.md).
+Holodeck is self-hosted infrastructure for AI agent development and execution. It gives agents isolated sandboxes and reusable development workspaces, while keeping control of your infrastructure in your hands.
 
-## Development
+## Why Holodeck?
 
-Go 1.26 or later.
+An agent needs somewhere to work. Giving it unrestricted access to your development machine, credentials or container daemon is not a good default. Holodeck separates the environment where work happens from the authority to decide what that work may do.
 
-```sh
-go test ./...
-go test -race ./...
-go vet ./...
+## The Holodeck Protocols
+
+Three foundational protocols establish the ground rules:
+
+1. **Safety protocols remain active.** Occupants cannot disable or weaken isolation, bypass limits, or alter their own grants. Stop and report an incompatible workload.
+2. **Authority stays outside.** Administrators select immutable profiles and grant individual actions. Never introduce host sockets, credentials, unauthorized mounts, external networking or privilege escalation.
+3. **Bound every execution.** Respect CPU, memory, PID, disk, network, time, output and aggregate concurrency ceilings. Use native isolated services where practical; container-capable workloads require a separately reviewed isolated runtime, not untrusted Compose against the host daemon.
+
+Read all eight [Holodeck Protocols](docs/protocols.md) before operating or developing with Holodeck. Agents should also read [AGENTS.md](AGENTS.md).
+
+## What can it do?
+
+- Reuse development workspaces without conflating them with disposable execution sandboxes.
+- Discover authorized capabilities and request bounded execution through authenticated interfaces.
+- Transfer files and export exact source checkpoints.
+- Validate checkpoints independently using sealed offline dependencies.
+- Support Go development and dedicated PostgreSQL workspace profiles.
+- Integrate with consumers through gRPC and MCP.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A[Agent or trusted consumer] --> B[Authenticated gRPC / MCP interfaces]
+    O[Administrator] --> P[Policy and immutable profiles]
+    P --> B
+    B --> W[Reusable development workspace]
+    B --> S[Disposable execution sandbox]
+    W --> C[Exported checkpoint]
+    C --> V[Independent validation]
+    V --> T[Trusted external consumer]
 ```
 
-The canonical API is in [api/holodeck/v1](api/holodeck/v1/holodeck.proto). Generated Go bindings are checked in. To regenerate, use protoc 37.1 and the pinned plugins:
+A typical workflow is to discover authorized capabilities, develop in a workspace, export a checkpoint, validate it independently and publish through a trusted external consumer. Publication authority remains outside the sandbox.
 
-```sh
-go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
-go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
-make generate
-```
+## Engineering by design
 
-See [architecture](docs/architecture.md) and [example policy](docs/policy.example.json).
+Holodeck is as much about what an agent **should not** control as what it can accomplish. Its design choices are worth exploring:
 
-## Server
+- **Why not just use CI?** Development is an ongoing activity; validation is a separate responsibility. [Explore the distinction](docs/engineering-rationale.md#why-a-dedicated-environment).
+- **Why keep a workspace but throw away a sandbox?** Continuity and disposability solve different problems. [Explore resource lifecycles](docs/engineering-rationale.md#why-two-resource-lifecycles).
+- **Why Jujutsu instead of interactive Git?** Local revision and recovery need not grant remote publication authority. [Explore the development workflow](docs/engineering-rationale.md#why-jujutsu-rather-than-interactive-git).
+- **Who decides what an agent can do?** The occupant never controls the safety protocols. [Explore the trust boundary](docs/engineering-rationale.md#why-keep-authority-outside).
+- **Can an agent prove its own work?** Independent validation needs independent inputs and authority. [Explore reproducible verification](docs/engineering-rationale.md#why-validate-outside-the-development-workspace).
 
-An administrator must provide a server TLS certificate/private key, trusted client CA, and policy containing authorized client certificate fingerprints. The server defaults to loopback, requires TLS 1.3 mutual authentication and exposes discovery by default; execution requires explicit opt-in.
+Read the full [engineering rationale](docs/engineering-rationale.md) for the design choices, trade-offs and remaining acceptance gates.
 
-```sh
-go run ./cmd/holodeckd -policy config.local.json -tls-cert server.crt -tls-key server.key -client-ca client-ca.crt
-```
+## Getting started
 
-The example policy uses placeholder image and client certificate digests. It is not a deployable execution profile. See [lifecycle setup and constraints](docs/lifecycle.md) for opt-in provisioning on a dedicated test host. See [execution contract](docs/execution.md), [consumer integration and host acceptance](docs/integration.md), and [offline checkpoint validation](docs/checkpoint-validation.md), and [reusable development workspaces](docs/workspaces.md).
+Holodeck is written in Go. Start with the [installation and development guide](docs/getting-started.md), then explore the [project onboarding workflow](docs/project-development.md).
 
-Workspaces support [bounded file transfer and exact checkpoint export](docs/workspace-transfer.md) via the image-local helper.
+| Explore | Documentation |
+| --- | --- |
+| Design and trust boundaries | [Architecture](docs/architecture.md) |
+| Workspace behavior | [Workspaces](docs/workspaces.md) |
+| Agent integration | [MCP](docs/mcp.md) |
+| Execution | [Execution contract](docs/execution.md) |
+| Independent verification | [Checkpoint validation](docs/checkpoint-validation.md) |
+| Operations | [Operational hardening](docs/operations.md) |
+| Release verification | [Release and host acceptance](docs/release-acceptance.md) |
 
-Go workspaces and disposable validation use [sealed offline dependency artifacts](docs/dependencies.md) prepared from a reviewed local proxy.
+## Project status
 
-Agents can use the [MCP bridge](docs/mcp.md) over stdio or explicitly configured private mTLS HTTP. A separate
-[owner-private ChatGPT Site adapter](docs/chatgpt-site.md) supports signed HTTPS
-tool calls; it is not published or enabled by default.
+Holodeck is under active workbench development. Authenticated discovery, opt-in sandbox lifecycle, disposable execution tickets and reusable workspaces are implemented. Execution is disabled by default. Docker protocol fixtures are not live-host acceptance; do not deploy for untrusted workloads yet.
 
-For database-backed development use the separate [PostgreSQL workspace profile](docs/postgres-workspaces.md) and opt-in [independent PostgreSQL checkpoint validator](docs/checkpoint-validation.md#explicit-independent-postgresql-profile).
+Jujutsu is the required target development workflow; image integration and acceptance remain pending. See the [protocol transition notes](docs/protocols.md#transition).
 
-See [operational hardening](docs/operations.md) for aggregate host budgets, inventory checks, leases and offline maintenance.
+## Contributing
 
-### Release and host acceptance
+Interested in safer agent execution, reproducible development or infrastructure engineering? Contributions, thoughtful questions and real-world feedback are welcome. Start with [the contribution guide](CONTRIBUTING.md) and [open issues](https://github.com/oorrwullie/holodeck/issues).
 
-See [verified release assembly and dedicated-host acceptance](docs/release-acceptance.md)
-for the ARM64/AMD64 package, deterministic synthetic fixture, combined policy
-and staged CLI-to-MCP acceptance suite. A passing automated report is not a
-production deployment or substitute for independent host acceptance.
+## License
 
-For real Go projects, see [checkpoint-only onboarding and project acceptance](docs/project-development.md). This uses exact shallow Git restoration, private sealed dependencies and fixed project-sized workspace profiles.
+Holodeck is licensed under the [Apache License 2.0](LICENSE).
