@@ -156,27 +156,49 @@ func (b Bundle) Verify() error {
 // Encode sorts a copy of the file list and emits a deterministic gzip stream.
 // No timestamps or untrusted filename metadata enter the encoding.
 func (b Bundle) Encode() ([]byte, error) {
-	if err := b.Verify(); err != nil {
+	var out bytes.Buffer
+	if err := b.EncodeTo(&out); err != nil {
 		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// EncodeTo writes the existing canonical snapshot format to a destination.
+// The caller must discard partial output on error.
+func (b Bundle) EncodeTo(dst io.Writer) error {
+	if err := b.Verify(); err != nil {
+		return err
 	}
 	b.Files = append([]File(nil), b.Files...)
 	sort.Slice(b.Files, func(i, j int) bool { return b.Files[i].Path < b.Files[j].Path })
 	raw, err := json.Marshal(b)
 	if err != nil || len(raw) > MaxExpanded {
-		return nil, ErrInvalid
+		return ErrInvalid
 	}
-	var out bytes.Buffer
-	w := gzip.NewWriter(&out)
+	bounded := &boundedWriter{dst: dst, remaining: MaxEncoded}
+	w := gzip.NewWriter(bounded)
 	if _, err = w.Write(raw); err != nil {
-		return nil, err
+		_ = w.Close()
+		return err
 	}
-	if err = w.Close(); err != nil {
-		return nil, err
+	return w.Close()
+}
+
+type boundedWriter struct {
+	dst       io.Writer
+	remaining int
+}
+
+func (w *boundedWriter) Write(p []byte) (int, error) {
+	if len(p) > w.remaining {
+		return 0, ErrInvalid
 	}
-	if out.Len() > MaxEncoded {
-		return nil, ErrInvalid
+	n, err := w.dst.Write(p)
+	w.remaining -= n
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
 	}
-	return out.Bytes(), nil
+	return n, err
 }
 func Decode(in io.Reader) (Bundle, string, error) {
 	var b Bundle
