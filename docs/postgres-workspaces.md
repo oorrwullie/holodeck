@@ -2,7 +2,7 @@
 
 Use a separate administrator-reviewed capability `go-postgres-workspace`.
 It runs the same rootless Docker isolation profile as the ordinary Go
-workspace, with PostgreSQL 17.12 installed alongside Go, Git and the sealed
+workspace, with PostgreSQL 17.12 installed alongside Go, Git, Jujutsu and the sealed
 file proxy. This release matches Smiddy's current PostgreSQL integration
 fixture. There is one cluster per workspace, not one shared database server.
 No new RPCs, MCP tools, host mounts, published ports, image choices, service
@@ -35,6 +35,7 @@ dependency artifact for the repository (see [sealed dependencies](dependencies.m
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /trusted/context/holodeck-workspace ./cmd/holodeck-workspace
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /trusted/context/holodeck-postgres ./cmd/holodeck-postgres
 # /trusted/context/deps is the already verified dependency artifact.
+# Stage verified jujutsu/ using the Jujutsu preparation runbook.
 docker build --network none --pull=false --build-arg GO_POSTGRES_BASE=reviewed-go-postgres:local \
   -f deploy/Dockerfile.go-postgres-workspace -t holodeck-go-postgres17:local /trusted/context
 docker image inspect holodeck-go-postgres17:local --format '{{.Id}}'

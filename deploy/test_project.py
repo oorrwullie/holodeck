@@ -69,10 +69,14 @@ class ProjectTests(unittest.TestCase):
         identity={"commit":self.obj["commit"],"tree":self.obj["tree"],"bundle_sha256":self.obj["checkpoint_sha256"],"repository":"project"}
         done={**ticket,"state":"OPERATION_STATE_SUCCEEDED","exit_code":0,
               "stdout":base64.b64encode(json.dumps(identity).encode()).decode()}
+
+        jj_ticket={**ticket,"id":"c"*32}
+        jj_done={**jj_ticket,"state":"OPERATION_STATE_SUCCEEDED",
+                 "exit_code":0}
         vals=[{"id":sid,"generation":"1","workspace":True,"capability":project.WORKSPACE,
                "state":"SANDBOX_STATE_READY"},
               {"size":len(self.cp),"sha256":project.digest(self.cp),"executable":False},
-              ticket,done]
+              ticket,done,jj_ticket,jj_done]
         with patch.object(w,"call",side_effect=[json.dumps(v).encode() for v in vals]) as call:
             w.open(self.obj,self.cp)
             self.assertEqual(w.sid,sid)
@@ -81,6 +85,66 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(call.call_args_list[2].args[:6],("run-workspace",sid,"1","fixed-restore","/holodeck-workspace","restore"))
             self.assertEqual(call.call_args_list[3].args,("wait",ticket["id"]))
             self.assertTrue((report/"restore-terminal.json").exists())
+            self.assertEqual(call.call_args_list[4].args[:6],
+                             ("run-workspace",sid,"1","fixed-jj-init",
+                              "/bin/sh","-ec"))
+            self.assertIn("jj metaedit --update-author",
+                          call.call_args_list[4].args[6])
+            self.assertIn("jj git init --colocate",
+                          call.call_args_list[4].args[6])
+            self.assertEqual(call.call_args_list[4].args[-2:],
+                             (self.obj["commit"],self.obj["tree"]))
+            self.assertEqual(call.call_args_list[5].args,
+                             ("wait",jj_ticket["id"]))
+            self.assertTrue((report/"jj-init-terminal.json").exists())
+
+
+    def test_missing_jujutsu_blocks_onboarding(self):
+        report = self.root / "missing-jj"
+        report.mkdir()
+        w = project.Workflow(self.a, report)
+        sid = "a" * 32
+        ticket = {"id": "b" * 32, "sandbox_id": sid,
+                  "generation": "1"}
+        identity = {
+            "commit": self.obj["commit"],
+            "tree": self.obj["tree"],
+            "bundle_sha256": self.obj["checkpoint_sha256"],
+            "repository": "project",
+        }
+        restored = {
+            **ticket, "state": "OPERATION_STATE_SUCCEEDED",
+            "exit_code": 0,
+            "stdout": base64.b64encode(
+                json.dumps(identity).encode()
+            ).decode(),
+        }
+        jj_ticket = {**ticket, "id": "c" * 32}
+        failed = {
+            **jj_ticket, "state": "OPERATION_STATE_FAILED",
+            "exit_code": 127,
+        }
+        responses = [
+            {"id": sid, "generation": "1", "workspace": True,
+             "capability": project.WORKSPACE,
+             "state": "SANDBOX_STATE_READY"},
+            {"size": len(self.cp),
+             "sha256": project.digest(self.cp),
+             "executable": False},
+            ticket, restored, jj_ticket, failed,
+        ]
+
+        with patch.object(
+            w, "call",
+            side_effect=[json.dumps(v).encode() for v in responses],
+        ) as call:
+            with self.assertRaises(RuntimeError):
+                w.open(self.obj, self.cp)
+
+            self.assertEqual(call.call_count, 6)
+            self.assertTrue(
+                (report / "jj-init-terminal.json").exists()
+            )
 
     def test_accept_retires_warm_workspace_before_validating(self):
         report=self.root/"acceptance"
