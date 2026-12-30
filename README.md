@@ -75,9 +75,9 @@ Holodeck is written in Go. Start with the [installation and development guide](d
 
 ## Project status
 
-Holodeck is under active workbench development. Authenticated discovery, opt-in sandbox lifecycle, disposable execution tickets and reusable workspaces are implemented. Execution is disabled by default. Docker protocol fixtures are not live-host acceptance; do not deploy for untrusted workloads yet.
+Holodeck has passed live ARM64 commissioning on a Raspberry Pi 5: authenticated workspace lifecycle, checkpoint transfer, independent validation and cleanup. Execution remains opt-in; unrestricted untrusted workloads are not approved. Jujutsu 0.48.0 canonical Go and PostgreSQL images passed native acceptance; [PR #24](https://github.com/oorrwullie/holodeck/pull/24) remains pending CI and merge. Authenticated acceptance of those exact images and operational adoption remain outstanding. Direct ChatGPT access is not yet commissioned. Authenticated discovery, opt-in sandbox lifecycle, disposable execution tickets and reusable workspaces are implemented. Execution is disabled by default. Docker protocol fixtures are not live-host acceptance; do not deploy for untrusted workloads yet.
 
-Jujutsu is the required target development workflow; image integration and acceptance remain pending. See the [protocol transition notes](docs/protocols.md#transition).
+Jujutsu is the required target development workflow; operational adoption remains pending. See the [protocol transition notes](docs/protocols.md#transition).
 
 ## Contributing
 
