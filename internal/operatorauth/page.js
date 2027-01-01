@@ -25,6 +25,7 @@ function serialize(credential) {
 for (const button of document.querySelectorAll("button[data-decision]")) button.addEventListener("click",async()=>{
   const buttons=document.querySelectorAll("button"), result=document.getElementById("result");
   for(const b of buttons) b.disabled=true;
+  let finishAttempted=false;
   try {
     const decision=button.dataset.decision, input=document.getElementById("secret");
     const begin=await post("/begin",{request:document.getElementById("request")?.textContent || "",decision,secret:input?.value || ""});
@@ -32,10 +33,17 @@ for (const button of document.querySelectorAll("button[data-decision]")) button.
     const registration=decision==="enroll", publicKey=optionsFromJSON(begin.options,registration);
     const credential=await (registration?navigator.credentials.create({publicKey}):navigator.credentials.get({publicKey}));
     if(!credential) throw new Error("No passkey.");
-    await post("/finish",{session:begin.session,credential:serialize(credential)});
+    const payload={session:begin.session,credential:serialize(credential)};
+    finishAttempted=true;
+    const receipt=await post("/finish",payload);
+    if(receipt?.status!=="recorded") throw new Error("Unconfirmed receipt.");
     result.textContent="Recorded. You may return to ChatGPT.";
   } catch(e) {
-    result.textContent="Not recorded. Retry from this page if the request remains valid.";
-    for(const b of buttons) b.disabled=false;
+    if(finishAttempted) {
+      result.textContent="Outcome unconfirmed. The action may have been recorded. Return to ChatGPT to reconcile the original request, or contact the administrator for enrollment. Do not submit a new decision until verified.";
+    } else {
+      result.textContent="No final decision submitted. Retry from this page if the request remains valid.";
+      for(const b of buttons) b.disabled=false;
+    }
   }
 });

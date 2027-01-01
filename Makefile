@@ -13,7 +13,7 @@ test-deploy:
 
 .PHONY: test-site generate-site-tools
 test-site:
-	node --test integrations/chatgpt-site/worker.test.mjs
+	node --test integrations/chatgpt-site/worker.test.mjs internal/operatorauth/page.test.cjs
 
 generate-site-tools:
 	go run ./cmd/holodeck-mcp -print-site-tools > integrations/chatgpt-site/tools.json
