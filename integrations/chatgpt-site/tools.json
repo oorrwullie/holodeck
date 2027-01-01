@@ -181,6 +181,43 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
+    "description": "Execute only the exact operator-approved synthetic operation. Retry the identical execution key after an ambiguous response.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "description": "Exact lowercase slug, 1 to 64 characters",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Stable request key; repeat unchanged",
+          "type": "string"
+        },
+        "operation": {
+          "description": "Only synthetic-cupcake is supported",
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "detail",
+        "idempotency_key",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_consume_authorization"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
     "description": "Submit file size and SHA-256 calculation; poll ticket for metadata.",
     "inputSchema": {
       "additionalProperties": false,
@@ -415,6 +452,39 @@
       "type": "object"
     },
     "name": "holodeck_read_file"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Request the fixed synthetic operation; send the returned approval URL to the operator. The agent cannot approve.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "description": "Exact lowercase slug, 1 to 64 characters",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Stable request key; repeat unchanged",
+          "type": "string"
+        },
+        "operation": {
+          "description": "Only synthetic-cupcake is supported",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "detail",
+        "idempotency_key"
+      ],
+      "type": "object"
+    },
+    "name": "holodeck_request_authorization"
   },
   {
     "annotations": {

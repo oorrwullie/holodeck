@@ -48,7 +48,7 @@ func TestSiteSchemaMatchesCanonicalTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(raw, bytes.TrimSpace(expected)) || len(s.tools) != 19 {
+	if !bytes.Equal(raw, bytes.TrimSpace(expected)) || len(s.tools) != 21 {
 		t.Fatal("Site tool manifest drifted; regenerate from canonical MCP server")
 	}
 }

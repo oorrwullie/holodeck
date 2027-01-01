@@ -246,12 +246,13 @@ func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
 type GetCapabilitiesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Configured grants, not an assertion that a runtime is ready.
-	Capabilities   []*Capability `protobuf:"bytes,1,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
-	ExecutionReady bool          `protobuf:"varint,2,opt,name=execution_ready,json=executionReady,proto3" json:"execution_ready,omitempty"`
-	LifecycleReady bool          `protobuf:"varint,3,opt,name=lifecycle_ready,json=lifecycleReady,proto3" json:"lifecycle_ready,omitempty"`
-	WorkspaceReady bool          `protobuf:"varint,4,opt,name=workspace_ready,json=workspaceReady,proto3" json:"workspace_ready,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Capabilities               []*Capability `protobuf:"bytes,1,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	ExecutionReady             bool          `protobuf:"varint,2,opt,name=execution_ready,json=executionReady,proto3" json:"execution_ready,omitempty"`
+	LifecycleReady             bool          `protobuf:"varint,3,opt,name=lifecycle_ready,json=lifecycleReady,proto3" json:"lifecycle_ready,omitempty"`
+	WorkspaceReady             bool          `protobuf:"varint,4,opt,name=workspace_ready,json=workspaceReady,proto3" json:"workspace_ready,omitempty"`
+	OperatorAuthorizationReady bool          `protobuf:"varint,5,opt,name=operator_authorization_ready,json=operatorAuthorizationReady,proto3" json:"operator_authorization_ready,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *GetCapabilitiesResponse) Reset() {
@@ -308,6 +309,13 @@ func (x *GetCapabilitiesResponse) GetLifecycleReady() bool {
 func (x *GetCapabilitiesResponse) GetWorkspaceReady() bool {
 	if x != nil {
 		return x.WorkspaceReady
+	}
+	return false
+}
+
+func (x *GetCapabilitiesResponse) GetOperatorAuthorizationReady() bool {
+	if x != nil {
+		return x.OperatorAuthorizationReady
 	}
 	return false
 }
@@ -895,17 +903,283 @@ func (x *CancelOperationRequest) GetOperationId() string {
 	return ""
 }
 
+// S1 only: a fixed synthetic operation, never an administrative command.
+type AuthorizationRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Operation      string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Detail         string                 `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AuthorizationRequest) Reset() {
+	*x = AuthorizationRequest{}
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuthorizationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuthorizationRequest) ProtoMessage() {}
+
+func (x *AuthorizationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuthorizationRequest.ProtoReflect.Descriptor instead.
+func (*AuthorizationRequest) Descriptor() ([]byte, []int) {
+	return file_api_holodeck_v1_holodeck_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AuthorizationRequest) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *AuthorizationRequest) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *AuthorizationRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type Authorization struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	ApprovalUrl   string                 `protobuf:"bytes,2,opt,name=approval_url,json=approvalUrl,proto3" json:"approval_url,omitempty"`
+	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	ExpiresUnix   int64                  `protobuf:"varint,4,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Authorization) Reset() {
+	*x = Authorization{}
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Authorization) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Authorization) ProtoMessage() {}
+
+func (x *Authorization) ProtoReflect() protoreflect.Message {
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Authorization.ProtoReflect.Descriptor instead.
+func (*Authorization) Descriptor() ([]byte, []int) {
+	return file_api_holodeck_v1_holodeck_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Authorization) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *Authorization) GetApprovalUrl() string {
+	if x != nil {
+		return x.ApprovalUrl
+	}
+	return ""
+}
+
+func (x *Authorization) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Authorization) GetExpiresUnix() int64 {
+	if x != nil {
+		return x.ExpiresUnix
+	}
+	return 0
+}
+
+type ConsumeAuthorizationRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RequestId      string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Operation      string                 `protobuf:"bytes,2,opt,name=operation,proto3" json:"operation,omitempty"`
+	Detail         string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ConsumeAuthorizationRequest) Reset() {
+	*x = ConsumeAuthorizationRequest{}
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConsumeAuthorizationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConsumeAuthorizationRequest) ProtoMessage() {}
+
+func (x *ConsumeAuthorizationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConsumeAuthorizationRequest.ProtoReflect.Descriptor instead.
+func (*ConsumeAuthorizationRequest) Descriptor() ([]byte, []int) {
+	return file_api_holodeck_v1_holodeck_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ConsumeAuthorizationRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ConsumeAuthorizationRequest) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *ConsumeAuthorizationRequest) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *ConsumeAuthorizationRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type SyntheticIntent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IntentId      string                 `protobuf:"bytes,1,opt,name=intent_id,json=intentId,proto3" json:"intent_id,omitempty"`
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Operation     string                 `protobuf:"bytes,3,opt,name=operation,proto3" json:"operation,omitempty"`
+	Detail        string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyntheticIntent) Reset() {
+	*x = SyntheticIntent{}
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyntheticIntent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyntheticIntent) ProtoMessage() {}
+
+func (x *SyntheticIntent) ProtoReflect() protoreflect.Message {
+	mi := &file_api_holodeck_v1_holodeck_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyntheticIntent.ProtoReflect.Descriptor instead.
+func (*SyntheticIntent) Descriptor() ([]byte, []int) {
+	return file_api_holodeck_v1_holodeck_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SyntheticIntent) GetIntentId() string {
+	if x != nil {
+		return x.IntentId
+	}
+	return ""
+}
+
+func (x *SyntheticIntent) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *SyntheticIntent) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *SyntheticIntent) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
 var File_api_holodeck_v1_holodeck_proto protoreflect.FileDescriptor
 
 const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"\n" +
 	"\x1eapi/holodeck/v1/holodeck.proto\x12\vholodeck.v1\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"\xd1\x01\n" +
+	"\x16GetCapabilitiesRequest\"\x93\x02\n" +
 	"\x17GetCapabilitiesResponse\x12;\n" +
 	"\fcapabilities\x18\x01 \x03(\v2\x17.holodeck.v1.CapabilityR\fcapabilities\x12'\n" +
 	"\x0fexecution_ready\x18\x02 \x01(\bR\x0eexecutionReady\x12'\n" +
 	"\x0flifecycle_ready\x18\x03 \x01(\bR\x0elifecycleReady\x12'\n" +
-	"\x0fworkspace_ready\x18\x04 \x01(\bR\x0eworkspaceReady\"\x8c\x01\n" +
+	"\x0fworkspace_ready\x18\x04 \x01(\bR\x0eworkspaceReady\x12@\n" +
+	"\x1coperator_authorization_ready\x18\x05 \x01(\bR\x1aoperatorAuthorizationReady\"\x8c\x01\n" +
 	"\n" +
 	"Capability\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
@@ -967,7 +1241,29 @@ const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"\x13GetOperationRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\";\n" +
 	"\x16CancelOperationRequest\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId*\xa8\x01\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\"u\n" +
+	"\x14AuthorizationRequest\x12\x1c\n" +
+	"\toperation\x18\x01 \x01(\tR\toperation\x12\x16\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"\x8a\x01\n" +
+	"\rAuthorization\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12!\n" +
+	"\fapproval_url\x18\x02 \x01(\tR\vapprovalUrl\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12!\n" +
+	"\fexpires_unix\x18\x04 \x01(\x03R\vexpiresUnix\"\x9b\x01\n" +
+	"\x1bConsumeAuthorizationRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1c\n" +
+	"\toperation\x18\x02 \x01(\tR\toperation\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12'\n" +
+	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\"\x83\x01\n" +
+	"\x0fSyntheticIntent\x12\x1b\n" +
+	"\tintent_id\x18\x01 \x01(\tR\bintentId\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1c\n" +
+	"\toperation\x18\x03 \x01(\tR\toperation\x12\x16\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail*\xa8\x01\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10ACTION_PROVISION\x10\x01\x12\x12\n" +
@@ -992,8 +1288,10 @@ const file_api_holodeck_v1_holodeck_proto_rawDesc = "" +
 	"\x16OPERATION_STATE_FAILED\x10\x04\x12\x1d\n" +
 	"\x19OPERATION_STATE_CANCELLED\x10\x05\x12\x1d\n" +
 	"\x19OPERATION_STATE_TIMED_OUT\x10\x06\x12\x1d\n" +
-	"\x19OPERATION_STATE_UNCERTAIN\x10\a2\x85\x04\n" +
-	"\x0fHolodeckService\x12\\\n" +
+	"\x19OPERATION_STATE_UNCERTAIN\x10\a2\xbc\x05\n" +
+	"\x0fHolodeckService\x12U\n" +
+	"\x14RequestAuthorization\x12!.holodeck.v1.AuthorizationRequest\x1a\x1a.holodeck.v1.Authorization\x12^\n" +
+	"\x14ConsumeAuthorization\x12(.holodeck.v1.ConsumeAuthorizationRequest\x1a\x1c.holodeck.v1.SyntheticIntent\x12\\\n" +
 	"\x0fGetCapabilities\x12#.holodeck.v1.GetCapabilitiesRequest\x1a$.holodeck.v1.GetCapabilitiesResponse\x12@\n" +
 	"\tProvision\x12\x1d.holodeck.v1.ProvisionRequest\x1a\x14.holodeck.v1.Sandbox\x12<\n" +
 	"\aInspect\x12\x1b.holodeck.v1.InspectRequest\x1a\x14.holodeck.v1.Sandbox\x12:\n" +
@@ -1015,44 +1313,52 @@ func file_api_holodeck_v1_holodeck_proto_rawDescGZIP() []byte {
 }
 
 var file_api_holodeck_v1_holodeck_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_api_holodeck_v1_holodeck_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_api_holodeck_v1_holodeck_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_api_holodeck_v1_holodeck_proto_goTypes = []any{
-	(Action)(0),                     // 0: holodeck.v1.Action
-	(SandboxState)(0),               // 1: holodeck.v1.SandboxState
-	(OperationState)(0),             // 2: holodeck.v1.OperationState
-	(*GetCapabilitiesRequest)(nil),  // 3: holodeck.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 4: holodeck.v1.GetCapabilitiesResponse
-	(*Capability)(nil),              // 5: holodeck.v1.Capability
-	(*Sandbox)(nil),                 // 6: holodeck.v1.Sandbox
-	(*ProvisionRequest)(nil),        // 7: holodeck.v1.ProvisionRequest
-	(*InspectRequest)(nil),          // 8: holodeck.v1.InspectRequest
-	(*RetireRequest)(nil),           // 9: holodeck.v1.RetireRequest
-	(*ExecuteRequest)(nil),          // 10: holodeck.v1.ExecuteRequest
-	(*Operation)(nil),               // 11: holodeck.v1.Operation
-	(*GetOperationRequest)(nil),     // 12: holodeck.v1.GetOperationRequest
-	(*CancelOperationRequest)(nil),  // 13: holodeck.v1.CancelOperationRequest
+	(Action)(0),                         // 0: holodeck.v1.Action
+	(SandboxState)(0),                   // 1: holodeck.v1.SandboxState
+	(OperationState)(0),                 // 2: holodeck.v1.OperationState
+	(*GetCapabilitiesRequest)(nil),      // 3: holodeck.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil),     // 4: holodeck.v1.GetCapabilitiesResponse
+	(*Capability)(nil),                  // 5: holodeck.v1.Capability
+	(*Sandbox)(nil),                     // 6: holodeck.v1.Sandbox
+	(*ProvisionRequest)(nil),            // 7: holodeck.v1.ProvisionRequest
+	(*InspectRequest)(nil),              // 8: holodeck.v1.InspectRequest
+	(*RetireRequest)(nil),               // 9: holodeck.v1.RetireRequest
+	(*ExecuteRequest)(nil),              // 10: holodeck.v1.ExecuteRequest
+	(*Operation)(nil),                   // 11: holodeck.v1.Operation
+	(*GetOperationRequest)(nil),         // 12: holodeck.v1.GetOperationRequest
+	(*CancelOperationRequest)(nil),      // 13: holodeck.v1.CancelOperationRequest
+	(*AuthorizationRequest)(nil),        // 14: holodeck.v1.AuthorizationRequest
+	(*Authorization)(nil),               // 15: holodeck.v1.Authorization
+	(*ConsumeAuthorizationRequest)(nil), // 16: holodeck.v1.ConsumeAuthorizationRequest
+	(*SyntheticIntent)(nil),             // 17: holodeck.v1.SyntheticIntent
 }
 var file_api_holodeck_v1_holodeck_proto_depIdxs = []int32{
 	5,  // 0: holodeck.v1.GetCapabilitiesResponse.capabilities:type_name -> holodeck.v1.Capability
 	0,  // 1: holodeck.v1.Capability.actions:type_name -> holodeck.v1.Action
 	1,  // 2: holodeck.v1.Sandbox.state:type_name -> holodeck.v1.SandboxState
 	2,  // 3: holodeck.v1.Operation.state:type_name -> holodeck.v1.OperationState
-	3,  // 4: holodeck.v1.HolodeckService.GetCapabilities:input_type -> holodeck.v1.GetCapabilitiesRequest
-	7,  // 5: holodeck.v1.HolodeckService.Provision:input_type -> holodeck.v1.ProvisionRequest
-	8,  // 6: holodeck.v1.HolodeckService.Inspect:input_type -> holodeck.v1.InspectRequest
-	9,  // 7: holodeck.v1.HolodeckService.Retire:input_type -> holodeck.v1.RetireRequest
-	10, // 8: holodeck.v1.HolodeckService.Execute:input_type -> holodeck.v1.ExecuteRequest
-	12, // 9: holodeck.v1.HolodeckService.GetOperation:input_type -> holodeck.v1.GetOperationRequest
-	13, // 10: holodeck.v1.HolodeckService.CancelOperation:input_type -> holodeck.v1.CancelOperationRequest
-	4,  // 11: holodeck.v1.HolodeckService.GetCapabilities:output_type -> holodeck.v1.GetCapabilitiesResponse
-	6,  // 12: holodeck.v1.HolodeckService.Provision:output_type -> holodeck.v1.Sandbox
-	6,  // 13: holodeck.v1.HolodeckService.Inspect:output_type -> holodeck.v1.Sandbox
-	6,  // 14: holodeck.v1.HolodeckService.Retire:output_type -> holodeck.v1.Sandbox
-	11, // 15: holodeck.v1.HolodeckService.Execute:output_type -> holodeck.v1.Operation
-	11, // 16: holodeck.v1.HolodeckService.GetOperation:output_type -> holodeck.v1.Operation
-	11, // 17: holodeck.v1.HolodeckService.CancelOperation:output_type -> holodeck.v1.Operation
-	11, // [11:18] is the sub-list for method output_type
-	4,  // [4:11] is the sub-list for method input_type
+	14, // 4: holodeck.v1.HolodeckService.RequestAuthorization:input_type -> holodeck.v1.AuthorizationRequest
+	16, // 5: holodeck.v1.HolodeckService.ConsumeAuthorization:input_type -> holodeck.v1.ConsumeAuthorizationRequest
+	3,  // 6: holodeck.v1.HolodeckService.GetCapabilities:input_type -> holodeck.v1.GetCapabilitiesRequest
+	7,  // 7: holodeck.v1.HolodeckService.Provision:input_type -> holodeck.v1.ProvisionRequest
+	8,  // 8: holodeck.v1.HolodeckService.Inspect:input_type -> holodeck.v1.InspectRequest
+	9,  // 9: holodeck.v1.HolodeckService.Retire:input_type -> holodeck.v1.RetireRequest
+	10, // 10: holodeck.v1.HolodeckService.Execute:input_type -> holodeck.v1.ExecuteRequest
+	12, // 11: holodeck.v1.HolodeckService.GetOperation:input_type -> holodeck.v1.GetOperationRequest
+	13, // 12: holodeck.v1.HolodeckService.CancelOperation:input_type -> holodeck.v1.CancelOperationRequest
+	15, // 13: holodeck.v1.HolodeckService.RequestAuthorization:output_type -> holodeck.v1.Authorization
+	17, // 14: holodeck.v1.HolodeckService.ConsumeAuthorization:output_type -> holodeck.v1.SyntheticIntent
+	4,  // 15: holodeck.v1.HolodeckService.GetCapabilities:output_type -> holodeck.v1.GetCapabilitiesResponse
+	6,  // 16: holodeck.v1.HolodeckService.Provision:output_type -> holodeck.v1.Sandbox
+	6,  // 17: holodeck.v1.HolodeckService.Inspect:output_type -> holodeck.v1.Sandbox
+	6,  // 18: holodeck.v1.HolodeckService.Retire:output_type -> holodeck.v1.Sandbox
+	11, // 19: holodeck.v1.HolodeckService.Execute:output_type -> holodeck.v1.Operation
+	11, // 20: holodeck.v1.HolodeckService.GetOperation:output_type -> holodeck.v1.Operation
+	11, // 21: holodeck.v1.HolodeckService.CancelOperation:output_type -> holodeck.v1.Operation
+	13, // [13:22] is the sub-list for method output_type
+	4,  // [4:13] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
 	4,  // [4:4] is the sub-list for extension extendee
 	0,  // [0:4] is the sub-list for field type_name
@@ -1070,7 +1376,7 @@ func file_api_holodeck_v1_holodeck_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_holodeck_v1_holodeck_proto_rawDesc), len(file_api_holodeck_v1_holodeck_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   11,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

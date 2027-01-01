@@ -19,13 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	HolodeckService_GetCapabilities_FullMethodName = "/holodeck.v1.HolodeckService/GetCapabilities"
-	HolodeckService_Provision_FullMethodName       = "/holodeck.v1.HolodeckService/Provision"
-	HolodeckService_Inspect_FullMethodName         = "/holodeck.v1.HolodeckService/Inspect"
-	HolodeckService_Retire_FullMethodName          = "/holodeck.v1.HolodeckService/Retire"
-	HolodeckService_Execute_FullMethodName         = "/holodeck.v1.HolodeckService/Execute"
-	HolodeckService_GetOperation_FullMethodName    = "/holodeck.v1.HolodeckService/GetOperation"
-	HolodeckService_CancelOperation_FullMethodName = "/holodeck.v1.HolodeckService/CancelOperation"
+	HolodeckService_RequestAuthorization_FullMethodName = "/holodeck.v1.HolodeckService/RequestAuthorization"
+	HolodeckService_ConsumeAuthorization_FullMethodName = "/holodeck.v1.HolodeckService/ConsumeAuthorization"
+	HolodeckService_GetCapabilities_FullMethodName      = "/holodeck.v1.HolodeckService/GetCapabilities"
+	HolodeckService_Provision_FullMethodName            = "/holodeck.v1.HolodeckService/Provision"
+	HolodeckService_Inspect_FullMethodName              = "/holodeck.v1.HolodeckService/Inspect"
+	HolodeckService_Retire_FullMethodName               = "/holodeck.v1.HolodeckService/Retire"
+	HolodeckService_Execute_FullMethodName              = "/holodeck.v1.HolodeckService/Execute"
+	HolodeckService_GetOperation_FullMethodName         = "/holodeck.v1.HolodeckService/GetOperation"
+	HolodeckService_CancelOperation_FullMethodName      = "/holodeck.v1.HolodeckService/CancelOperation"
 )
 
 // HolodeckServiceClient is the client API for HolodeckService service.
@@ -35,6 +37,8 @@ const (
 // All calls require an authenticated principal. Provisioning profiles are
 // selected by server policy, never by fields supplied by the caller.
 type HolodeckServiceClient interface {
+	RequestAuthorization(ctx context.Context, in *AuthorizationRequest, opts ...grpc.CallOption) (*Authorization, error)
+	ConsumeAuthorization(ctx context.Context, in *ConsumeAuthorizationRequest, opts ...grpc.CallOption) (*SyntheticIntent, error)
 	GetCapabilities(ctx context.Context, in *GetCapabilitiesRequest, opts ...grpc.CallOption) (*GetCapabilitiesResponse, error)
 	Provision(ctx context.Context, in *ProvisionRequest, opts ...grpc.CallOption) (*Sandbox, error)
 	Inspect(ctx context.Context, in *InspectRequest, opts ...grpc.CallOption) (*Sandbox, error)
@@ -50,6 +54,26 @@ type holodeckServiceClient struct {
 
 func NewHolodeckServiceClient(cc grpc.ClientConnInterface) HolodeckServiceClient {
 	return &holodeckServiceClient{cc}
+}
+
+func (c *holodeckServiceClient) RequestAuthorization(ctx context.Context, in *AuthorizationRequest, opts ...grpc.CallOption) (*Authorization, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Authorization)
+	err := c.cc.Invoke(ctx, HolodeckService_RequestAuthorization_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *holodeckServiceClient) ConsumeAuthorization(ctx context.Context, in *ConsumeAuthorizationRequest, opts ...grpc.CallOption) (*SyntheticIntent, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyntheticIntent)
+	err := c.cc.Invoke(ctx, HolodeckService_ConsumeAuthorization_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *holodeckServiceClient) GetCapabilities(ctx context.Context, in *GetCapabilitiesRequest, opts ...grpc.CallOption) (*GetCapabilitiesResponse, error) {
@@ -129,6 +153,8 @@ func (c *holodeckServiceClient) CancelOperation(ctx context.Context, in *CancelO
 // All calls require an authenticated principal. Provisioning profiles are
 // selected by server policy, never by fields supplied by the caller.
 type HolodeckServiceServer interface {
+	RequestAuthorization(context.Context, *AuthorizationRequest) (*Authorization, error)
+	ConsumeAuthorization(context.Context, *ConsumeAuthorizationRequest) (*SyntheticIntent, error)
 	GetCapabilities(context.Context, *GetCapabilitiesRequest) (*GetCapabilitiesResponse, error)
 	Provision(context.Context, *ProvisionRequest) (*Sandbox, error)
 	Inspect(context.Context, *InspectRequest) (*Sandbox, error)
@@ -146,6 +172,12 @@ type HolodeckServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedHolodeckServiceServer struct{}
 
+func (UnimplementedHolodeckServiceServer) RequestAuthorization(context.Context, *AuthorizationRequest) (*Authorization, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RequestAuthorization not implemented")
+}
+func (UnimplementedHolodeckServiceServer) ConsumeAuthorization(context.Context, *ConsumeAuthorizationRequest) (*SyntheticIntent, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ConsumeAuthorization not implemented")
+}
 func (UnimplementedHolodeckServiceServer) GetCapabilities(context.Context, *GetCapabilitiesRequest) (*GetCapabilitiesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetCapabilities not implemented")
 }
@@ -186,6 +218,42 @@ func RegisterHolodeckServiceServer(s grpc.ServiceRegistrar, srv HolodeckServiceS
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&HolodeckService_ServiceDesc, srv)
+}
+
+func _HolodeckService_RequestAuthorization_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AuthorizationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HolodeckServiceServer).RequestAuthorization(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HolodeckService_RequestAuthorization_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HolodeckServiceServer).RequestAuthorization(ctx, req.(*AuthorizationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HolodeckService_ConsumeAuthorization_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConsumeAuthorizationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HolodeckServiceServer).ConsumeAuthorization(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HolodeckService_ConsumeAuthorization_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HolodeckServiceServer).ConsumeAuthorization(ctx, req.(*ConsumeAuthorizationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _HolodeckService_GetCapabilities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -321,6 +389,14 @@ var HolodeckService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "holodeck.v1.HolodeckService",
 	HandlerType: (*HolodeckServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "RequestAuthorization",
+			Handler:    _HolodeckService_RequestAuthorization_Handler,
+		},
+		{
+			MethodName: "ConsumeAuthorization",
+			Handler:    _HolodeckService_ConsumeAuthorization_Handler,
+		},
 		{
 			MethodName: "GetCapabilities",
 			Handler:    _HolodeckService_GetCapabilities_Handler,

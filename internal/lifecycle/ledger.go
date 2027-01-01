@@ -80,8 +80,12 @@ func Open(path string) (*Ledger, error) {
 		if _, err := tx.CreateBucketIfNotExists(operationBucket); err != nil {
 			return err
 		}
-		_, err := tx.CreateBucketIfNotExists(executionKeyBucket)
-		return err
+		for _, name := range [][]byte{executionKeyBucket, authRequests, authKeys, authIntents, authIntentKeys, authCredential} {
+			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		db.Close()
 		return nil, err
