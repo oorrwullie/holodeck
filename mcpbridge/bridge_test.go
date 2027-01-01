@@ -105,7 +105,7 @@ func TestMCPProtocol(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(list.Tools) != 19 {
+	if len(list.Tools) != 21 {
 		t.Fatalf("tools: %d", len(list.Tools))
 	}
 	call := func(name string, args map[string]any, wantError bool) string {

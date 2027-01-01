@@ -7,6 +7,8 @@ option go_package = "github.com/oorrwullie/holodeck/api/holodeck/v1;holodeckv1";
 // All calls require an authenticated principal. Provisioning profiles are
 // selected by server policy, never by fields supplied by the caller.
 service HolodeckService {
+  rpc RequestAuthorization(AuthorizationRequest) returns (Authorization);
+  rpc ConsumeAuthorization(ConsumeAuthorizationRequest) returns (SyntheticIntent);
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
   rpc Provision(ProvisionRequest) returns (Sandbox);
   rpc Inspect(InspectRequest) returns (Sandbox);
@@ -33,6 +35,7 @@ message GetCapabilitiesResponse {
   bool execution_ready = 2;
   bool lifecycle_ready = 3;
   bool workspace_ready = 4;
+  bool operator_authorization_ready = 5;
 }
 message Capability {
   string name = 1;
@@ -101,3 +104,28 @@ message Operation {
 }
 message GetOperationRequest { string operation_id = 1; }
 message CancelOperationRequest { string operation_id = 1; }
+
+// S1 only: a fixed synthetic operation, never an administrative command.
+message AuthorizationRequest {
+  string operation = 1;
+  string detail = 2;
+  string idempotency_key = 3;
+}
+message Authorization {
+  string request_id = 1;
+  string approval_url = 2;
+  string state = 3;
+  int64 expires_unix = 4;
+}
+message ConsumeAuthorizationRequest {
+  string request_id = 1;
+  string operation = 2;
+  string detail = 3;
+  string idempotency_key = 4;
+}
+message SyntheticIntent {
+  string intent_id = 1;
+  string request_id = 2;
+  string operation = 3;
+  string detail = 4;
+}

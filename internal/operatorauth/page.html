@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Holodeck operator</title><style>
+body{font: 18px system-ui;line-height:1.5;max-width:36rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}button,input{font:inherit;padding:.75rem;margin:.5rem 0;max-width:100%;box-sizing:border-box}button{cursor:pointer}dd{margin:0 0 .75rem;overflow-wrap:anywhere}label{display:block}#result{overflow-wrap:anywhere}
+</style><script src="/operator.js" defer></script></head><body>
+<h1>Holodeck operator</h1>
+{{if .Enroll}}
+<h2>Enroll operator passkey</h2>
+<p>Enter the independently provisioned one-time enrollment secret. Never send it to an agent or conversation.</p>
+<label for="secret">Enrollment secret</label><input type="password" id="secret" autocomplete="off" maxlength="64">
+<button data-decision="enroll">Enroll passkey</button>
+{{else}}
+<h2>Review synthetic operation</h2>
+<dl><dt>Operation</dt><dd>{{.Request.Operation}}</dd><dt>Exact detail</dt><dd>{{.Request.Detail}}</dd><dt>Requesting principal</dt><dd>{{.Request.Owner}}</dd><dt>Request ID</dt><dd id="request">{{.Request.ID}}</dd><dt>Expires</dt><dd>{{.Request.ExpiresAt.UTC}}</dd></dl>
+<p>This creates only a synthetic receipt, not administrative access.</p>
+<button data-decision="approved">Authorize with passkey</button>
+<button data-decision="denied">Deny with passkey</button>
+{{end}}
+<p id="result" role="status"></p>
+</body></html>

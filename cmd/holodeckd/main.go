@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -19,10 +20,12 @@ import (
 	"time"
 
 	"github.com/oorrwullie/holodeck/internal/lifecycle"
+	"github.com/oorrwullie/holodeck/internal/operatorauth"
 	"github.com/oorrwullie/holodeck/internal/policy"
 	"github.com/oorrwullie/holodeck/internal/rpcserver"
 	"github.com/oorrwullie/holodeck/internal/runtime"
 	"github.com/oorrwullie/holodeck/internal/runtime/docker"
+	"golang.org/x/net/netutil"
 )
 
 const maxConfigBytes = 1 << 20
@@ -178,7 +181,17 @@ func run() error {
 	enableWorkspaces := flag.Bool("enable-workspaces", false, "enable reusable workspace profiles after host acceptance")
 	maintenanceAction := flag.String("maintenance", "", "offline operator action: status or release-quarantine")
 	sandbox := flag.String("sandbox", "", "exact sandbox ID for offline quarantine release")
+	operatorListen := flag.String("operator-listen", "", "optional dedicated HTTPS operator listener")
+	operatorOrigin := flag.String("operator-origin", "", "exact HTTPS browser origin")
+	operatorAgent := flag.String("operator-agent", "", "existing authenticated principal permitted synthetic requests")
+	operatorDigest := flag.String("operator-enrollment-sha256", "", "SHA-256 of independently provisioned 32-byte enrollment secret")
+	operatorCert := flag.String("operator-tls-cert", "", "operator HTTPS certificate")
+	operatorKey := flag.String("operator-tls-key", "", "operator HTTPS key")
 	flag.Parse()
+	operatorConfigured := *operatorListen != "" || *operatorOrigin != "" || *operatorAgent != "" || *operatorDigest != "" || *operatorCert != "" || *operatorKey != ""
+	if operatorConfigured && (*operatorListen == "" || *operatorOrigin == "" || *operatorAgent == "" || *operatorDigest == "" || *operatorCert == "" || *operatorKey == "" || *state == "" || *maintenanceAction != "") {
+		return errors.New("operator authorization requires all operator flags, lifecycle state and normal service mode")
+	}
 	if flag.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
@@ -220,13 +233,14 @@ func run() error {
 		return errors.New("invalid client CA")
 	}
 	var l *lifecycle.Service
+	var ledger *lifecycle.Ledger
 	if *socket != "" {
 		if !p.ExplicitCapacity() {
 			return errors.New("lifecycle requires an explicit operator capacity budget")
 		}
 		startup, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		ledger, err := lifecycle.Open(*state)
+		ledger, err = lifecycle.Open(*state)
 		if err != nil {
 			return err
 		}
@@ -254,7 +268,30 @@ func run() error {
 			return fmt.Errorf("sandbox recovery failed: %w", err)
 		}
 	}
-	server, err := rpcserver.NewWithLifecycle(p, certificate, pool, l)
+	var op *operatorauth.Service
+	var opServer *http.Server
+	var opListener net.Listener
+	if operatorConfigured {
+		if !p.HasPrincipal(*operatorAgent) {
+			return errors.New("operator agent must be an existing policy principal")
+		}
+		op, err = operatorauth.New(ledger, *operatorAgent, *operatorOrigin, *operatorDigest)
+		if err != nil {
+			return err
+		}
+		cert, e := tls.LoadX509KeyPair(*operatorCert, *operatorKey)
+		if e != nil {
+			return e
+		}
+		opServer = op.HTTPServer()
+		opServer.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
+		opListener, err = net.Listen("tcp", *operatorListen)
+		if err != nil {
+			return err
+		}
+		defer opListener.Close()
+	}
+	server, err := rpcserver.NewWithOperator(p, certificate, pool, l, op)
 	if err != nil {
 		return err
 	}
@@ -265,6 +302,24 @@ func run() error {
 	defer listener.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if opServer != nil {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if e := opServer.ServeTLS(netutil.LimitListener(opListener, 32), "", ""); e != nil && !errors.Is(e, http.ErrServerClosed) {
+				log.Print("operator HTTPS failed")
+				stop()
+			}
+		}()
+		defer func() {
+			shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if e := opServer.Shutdown(shutdown); e != nil {
+				_ = opServer.Close()
+			}
+			<-done
+		}()
+	}
 	if l != nil {
 		// Stop and join the reaper before closing the supervisor/ledger.
 		reaperCtx, cancelReaper := context.WithCancel(ctx)

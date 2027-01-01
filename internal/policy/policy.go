@@ -228,3 +228,13 @@ func (p *Policy) Discover(principal string) []AllowedCapability {
 	slices.SortFunc(out, func(a, b AllowedCapability) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
+
+// HasPrincipal reports whether the static policy recognizes a principal.
+func (p *Policy) HasPrincipal(id string) bool {
+	for _, principal := range p.identities {
+		if principal == id {
+			return true
+		}
+	}
+	return false
+}

@@ -13,6 +13,16 @@ import (
 )
 
 type Empty struct{}
+type AuthorizationRequest struct {
+	Operation      string `json:"operation" jsonschema:"Only synthetic-cupcake is supported"`
+	Detail         string `json:"detail" jsonschema:"Exact lowercase slug, 1 to 64 characters"`
+	IdempotencyKey string `json:"idempotency_key" jsonschema:"Stable request key; repeat unchanged"`
+}
+type AuthorizationConsume struct {
+	AuthorizationRequest
+	RequestID string `json:"request_id"`
+}
+
 type Resource struct {
 	SandboxID  string `json:"sandbox_id" jsonschema:"Existing Holodeck sandbox ID"`
 	Generation uint64 `json:"generation" jsonschema:"Returned generation"`
@@ -137,7 +147,27 @@ func NewServer(a Authority) *mcp.Server {
 			}
 			caps = append(caps, result{"name": c.Name, "profile_id": c.ProfileId, "workspace": c.Workspace, "actions": actions})
 		}
-		return result{"lifecycle_ready": d.LifecycleReady, "execution_ready": d.ExecutionReady, "workspace_ready": d.WorkspaceReady, "capabilities": caps}, nil
+		return result{"lifecycle_ready": d.LifecycleReady, "execution_ready": d.ExecutionReady, "workspace_ready": d.WorkspaceReady, "operator_authorization_ready": d.OperatorAuthorizationReady, "capabilities": caps}, nil
+	})
+	register(s, b, "holodeck_request_authorization", "Request the fixed synthetic operation; send the returned approval URL to the operator. The agent cannot approve.", false, func(ctx context.Context, x AuthorizationRequest) (result, error) {
+		r, e := a.API().RequestAuthorization(ctx, &v1.AuthorizationRequest{Operation: x.Operation, Detail: x.Detail, IdempotencyKey: x.IdempotencyKey})
+		if e != nil {
+			return nil, e
+		}
+		if r == nil {
+			return nil, client.ErrProtocol
+		}
+		return result{"request_id": r.RequestId, "approval_url": r.ApprovalUrl, "state": r.State, "expires_unix": r.ExpiresUnix}, nil
+	})
+	register(s, b, "holodeck_consume_authorization", "Execute only the exact operator-approved synthetic operation. Retry the identical execution key after an ambiguous response.", false, func(ctx context.Context, x AuthorizationConsume) (result, error) {
+		r, e := a.API().ConsumeAuthorization(ctx, &v1.ConsumeAuthorizationRequest{RequestId: x.RequestID, Operation: x.Operation, Detail: x.Detail, IdempotencyKey: x.IdempotencyKey})
+		if e != nil {
+			return nil, e
+		}
+		if r == nil {
+			return nil, client.ErrProtocol
+		}
+		return result{"intent_id": r.IntentId, "request_id": r.RequestId, "operation": r.Operation, "detail": r.Detail, "state": "succeeded"}, nil
 	})
 	register(s, b, "holodeck_open_workspace", "Open or recover a durable session using a granted fixed workspace capability.", false, func(ctx context.Context, x Open) (result, error) {
 		if !validJob(x.SessionID) {
