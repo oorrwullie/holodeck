@@ -75,9 +75,13 @@ Holodeck is written in Go. Start with the [installation and development guide](d
 
 ## Project status
 
-Holodeck has passed live ARM64 commissioning on a Raspberry Pi 5: authenticated workspace lifecycle, checkpoint transfer, independent validation and cleanup. Direct ChatGPT MCP access has passed capability discovery, isolated workspace execution, session recovery, persistence and retirement through the owner-private gateway. Execution remains opt-in; unrestricted untrusted workloads are not approved.
+**Operational — January 1, 2027.** Holodeck has completed live ARM64 commissioning on a Raspberry Pi 5. Authenticated ChatGPT MCP access through an owner-private unified gateway supports capability discovery, isolated execution, session recovery, persistence, checkpoint transfer and retirement. Self-hosted Woodpecker CI is operational.
 
-Jujutsu is the required development workflow. The pinned Jujutsu 0.48.0 canonical Go and PostgreSQL ARM64 images passed native acceptance; authenticated acceptance of those exact images and operational adoption remain outstanding. The deployed legacy workspace profile does not yet provide Jujutsu. See the [protocol transition notes](docs/protocols.md#transition).
+Jujutsu 0.48.0 is the required development workflow and is now active in the commissioned Go (`go-workspace-v4`) and PostgreSQL (`go-postgres17-workspace-v3`) profiles. Both exact ARM64 images passed authenticated synthetic development acceptance, including source restoration, undo, Go tests, vet, Git bundle export, checkpoint capture and retirement. The PostgreSQL profile also passed PostgreSQL 17.12 startup, SQL execution and shutdown.
+
+A separate `go-offline-v2` validator verified the exact Go checkpoint, trusted dependency manifest and toolchain, passing formatting, vet, tests and ARM64 build. See the [commissioning evidence](https://github.com/oorrwullie/holodeck/pull/24#issuecomment-8282776952).
+
+Execution remains opt-in; unrestricted untrusted workloads are not approved. Independent PostgreSQL-specific validation and further transport hardening remain future work.
 
 ## Contributing
 
