@@ -27,6 +27,7 @@ ASSETS = (
     "deploy/acceptance.py", "deploy/workspace_acceptance.py",
     "deploy/transfer_acceptance.py", "deploy/postgres_acceptance.py",
     "deploy/release.py", "deploy/prepare_acceptance.py", "deploy/accept_suite.py",
+    "deploy/prepare_jujutsu.py", "AGENTS.md", "docs/protocols.md", "docs/jujutsu.md",
     "docs/integration.md", "docs/lifecycle.md", "docs/execution.md",
     "docs/workspaces.md", "docs/workspace-transfer.md", "docs/checkpoint-validation.md",
     "docs/dependencies.md", "docs/mcp.md", "docs/postgres-workspaces.md",

@@ -110,7 +110,7 @@ python3 deploy/project.py open --authorized-host \
 The report directory must not exist. The runner verifies the project and
 sealed artifact, opens the stable session, uploads the exact bounded
 checkpoint, and invokes the image-local restore helper using the independent
-commit/tree/digest. The authorized agent can then use the returned sandbox ID,
+commit/tree/digest. The runner initializes colocated Jujutsu and verifies the original commit and tree before handing off the workspace. The authorized agent can then use the returned sandbox ID,
 generation and session identity through the existing MCP tools. Do not share
 client credentials with the agent or the workspace.
 
@@ -131,12 +131,39 @@ corresponding existing `holodeck_run` argv is:
 ```
 
 Use stable step IDs and poll the durable operation. The helper returns the
-restored identities. Local Git edits, commits and tests continue normally. Configure a synthetic
-local commit author in the restored repository when necessary; never copy the
-operator's Git configuration or credentials.
-Git publication remains trusted-consumer work. To export new Git commits,
-rather than transmitting all history, create an incremental bundle after
-committing the change:
+restored identities. Use Jujutsu for local development. If the trusted project runner
+has not already initialized the restored repository, run:
+
+```sh
+cd /workspace/project
+jj git init --colocate
+jj config set --repo user.name "Holodeck Agent"
+jj config set --repo user.email "agent@example.invalid"
+jj config set --repo 'revset-aliases."trunk()"' main
+jj metaedit --update-author
+```
+
+Never copy operator configuration or credentials. Verify the original
+main commit and tree and confirm that no Git remote exists.
+
+Use `jj status`, `jj diff`, `jj log`, `jj describe` and `jj undo`
+for local revision management. Run appropriate project tests before
+selecting a candidate checkpoint.
+
+For a single reviewed change based on the restored main bookmark:
+
+```sh
+jj describe -m "Describe the reviewed change"
+jj bookmark set main -r @
+```
+
+Moving main makes the selected revision immutable under the configured
+trunk rule. Jujutsu creates a new empty working-copy commit automatically.
+Use the selected main commit and tree, not the new working-copy commit,
+for checkpoint export.
+
+Git remains the trusted interchange mechanism. Create an incremental
+bundle of the selected revision:
 
 ```sh
 git -C /workspace/project bundle create /workspace/changes.bundle refs/heads/main "^$BASE_COMMIT"

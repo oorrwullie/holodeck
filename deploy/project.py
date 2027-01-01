@@ -182,6 +182,22 @@ class Workflow:
         if identity!={"commit":obj["commit"],"tree":obj["tree"],"bundle_sha256":obj["checkpoint_sha256"],"repository":"project"}:
             raise RuntimeError("restore result mismatch")
 
+        self.step(
+            "jj-init", "/bin/sh", "-ec",
+            'cd /workspace/project; '
+            'jj --version | grep -Eq "^jj 0[.]48[.]0(-|$)"; '
+            'jj git init --colocate; '
+            'jj config set --repo user.name "Holodeck Agent"; '
+            'jj config set --repo user.email "agent@example.invalid"; '
+            'jj config set --repo \'revset-aliases."trunk()"\' main; '
+            'jj metaedit --update-author; '
+            'test "$(git rev-parse refs/heads/main)" = "$1"; '
+            'test "$(git rev-parse refs/heads/main^{tree})" = "$2"; '
+            'test -z "$(git remote)"; '
+            'jj status',
+            "jj-init", obj["commit"], obj["tree"],
+        )
+
     def accept(self,obj,cp):
         self.step("warm-test","/bin/sh","-c","cd /workspace/project && go test -count=1 ./...")
         if self.a.suite in ("postgres","smiddy-postgres"):

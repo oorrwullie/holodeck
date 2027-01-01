@@ -74,9 +74,11 @@ Prepare separate clean contexts containing only these files:
 | Dockerfile | Context |
 |---|---|
 | probe | staged holodeck-probe binary |
-| go-workspace | staged holodeck-workspace binary and fixture deps/ |
+| go-workspace | staged holodeck-workspace binary, verified jujutsu/ and fixture deps/ |
 | go-validation | staged holodeck-go-validate binary and fixture deps/ |
-| go-postgres-workspace | staged holodeck-workspace and holodeck-postgres binaries and fixture deps/ |
+| go-postgres-workspace | staged holodeck-workspace and holodeck-postgres binaries, verified jujutsu/ and fixture deps/ |
+
+Prepare the pinned Jujutsu binary for both workspace contexts using the [Jujutsu runbook](jujutsu.md).
 
 Go and PostgreSQL bases must be prepared and reviewed separately, using the
 documented base arguments. Inspect each built image's exact local ID using
