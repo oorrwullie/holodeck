@@ -333,7 +333,20 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 		if e != nil {
 			return e
 		}
-		data := make([]byte, 0, m.File.Size)
+		var token [16]byte
+		if _, e = rand.Read(token[:]); e != nil {
+			return e
+		}
+		tmp := path.Join(dir, "tmp-"+hex.EncodeToString(token[:]))
+		f, e := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		defer root.Remove(tmp)
+		defer f.Close()
+		h := sha256.New()
+		w := io.MultiWriter(f, h)
+		total := 0
 		for i := 0; i < m.File.Chunks(); i++ {
 			if e = ctx.Err(); e != nil {
 				return e
@@ -343,12 +356,29 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 			if e != nil || len(chunk) != n {
 				return transfer.ErrIntegrity
 			}
-			data = append(data, chunk...)
+			if _, e = w.Write(chunk); e != nil {
+				return e
+			}
+			total += len(chunk)
 		}
-		if len(data) != m.File.Size || transfer.Digest(data) != m.File.SHA256 {
+		if total != m.File.Size || hex.EncodeToString(h.Sum(nil)) != m.File.SHA256 {
 			return transfer.ErrIntegrity
 		}
-		if e = atomicFile(root, dir, m.Path, data, m.File.Executable); e != nil {
+		if m.File.Executable {
+			if e = f.Chmod(0700); e != nil {
+				return e
+			}
+		}
+		if e = f.Close(); e != nil {
+			return e
+		}
+		if e = root.MkdirAll(path.Dir(m.Path), 0700); e != nil {
+			return e
+		}
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		if e = root.Rename(tmp, m.Path); e != nil {
 			return e
 		}
 		// Commit already happened; failure to reclaim stage is not a false failed write.
@@ -362,11 +392,15 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 			strings.Contains(args[5], "/") || strings.EqualFold(args[5], ".git") || !transfer.ValidDigest(args[4]) {
 			return transfer.ErrInvalid
 		}
-		data, e := readBound(root, args[1], snapshot.MaxEncoded)
+		source, st, e := readRegular(root, args[1])
 		if e != nil {
 			return e
 		}
-		if e = snapshot.Restore(ctx, bytes.NewReader(data), args[2], args[3], args[4], filepath.Join(rootPath, args[5])); e != nil {
+		defer source.Close()
+		if st.Size() > snapshot.MaxEncoded {
+			return transfer.ErrInvalid
+		}
+		if e = snapshot.Restore(ctx, source, args[2], args[3], args[4], filepath.Join(rootPath, args[5])); e != nil {
 			return e
 		}
 		return json.NewEncoder(out).Encode(map[string]string{"commit": args[2], "tree": args[3], "bundle_sha256": args[4], "repository": args[5]})
@@ -391,18 +425,46 @@ func Run(ctx context.Context, rootPath string, args []string, in io.Reader, out 
 		if b.Tree != args[4] {
 			return transfer.ErrIntegrity
 		}
-		data, e := b.Encode()
-		if e != nil {
-			return e
-		}
 		if e = root.MkdirAll(dir, 0700); e != nil {
 			return e
 		}
-		if e = atomicFile(root, dir, args[5], data, false); e != nil {
+		var token [16]byte
+		if _, e = rand.Read(token[:]); e != nil {
+			return e
+		}
+		tmp := path.Join(dir, "tmp-"+hex.EncodeToString(token[:]))
+		file, e := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		defer func() { _ = root.Remove(tmp) }()
+		h := sha256.New()
+		e = b.EncodeTo(io.MultiWriter(file, h))
+		st, statErr := file.Stat()
+		closeErr := file.Close()
+		if e != nil {
+			return e
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		if st.Size() > transfer.MaxFile {
+			return transfer.ErrInvalid
+		}
+		if e = root.MkdirAll(path.Dir(args[5]), 0700); e != nil {
+			return e
+		}
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		if e = root.Rename(tmp, args[5]); e != nil {
 			return e
 		}
 		_ = root.RemoveAll(dir)
-		return json.NewEncoder(out).Encode(transfer.File{Size: len(data), SHA256: transfer.Digest(data)})
+		return json.NewEncoder(out).Encode(transfer.File{Size: int(st.Size()), SHA256: hex.EncodeToString(h.Sum(nil))})
 	default:
 		return fmt.Errorf("%w: unknown operation", transfer.ErrInvalid)
 	}

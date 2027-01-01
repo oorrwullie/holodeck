@@ -3,6 +3,8 @@ package snapshot
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,5 +139,37 @@ func TestRejectGitSymlink(t *testing.T) {
 	command(t, repo, "commit", "-m", "symlink")
 	if _, e := Capture(context.Background(), repo, command(t, repo, "rev-parse", "HEAD")); e == nil {
 		t.Fatal("symlink accepted")
+	}
+}
+
+type shortSnapshotWriter struct{}
+
+func (shortSnapshotWriter) Write(p []byte) (int, error) {
+	return len(p) / 2, nil
+}
+
+func TestEncodeToCompatibility(t *testing.T) {
+	repo, id := repoFixture(t, "sha1")
+	b, err := Capture(context.Background(), repo, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := b.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dst bytes.Buffer
+	if err = b.EncodeTo(&dst); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(want, dst.Bytes()) {
+		t.Fatal("writer encoding differs")
+	}
+	decoded, _, err := Decode(&dst)
+	if err != nil || decoded.Commit != id || decoded.Tree != b.Tree {
+		t.Fatalf("restore identity mismatch: %v", err)
+	}
+	if err = b.EncodeTo(shortSnapshotWriter{}); !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("short write: %v", err)
 	}
 }

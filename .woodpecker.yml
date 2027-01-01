@@ -1,0 +1,20 @@
+when:
+  - event: pull_request
+    branch: main
+    path:
+      include: ["**/*.go", "go.mod", "go.sum", "api/**", "docs/policy.example.json", "Makefile", ".woodpecker.yml"]
+  - event: manual
+steps:
+  - name: test
+    image: golang:1.26.12-trixie
+    environment:
+      GOFLAGS: "-mod=readonly"
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+      GOMAXPROCS: "2"
+    commands:
+      - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+      - go version
+      - go mod verify
+      - go test -race -p 2 ./...
+      - go vet -p 2 ./...
