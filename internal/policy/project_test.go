@@ -42,7 +42,7 @@ func TestDeriveProjectProfiles(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, id, wi, vi string
-		w, v             Profile
+		w, v            Profile
 	}{
 		{"invalid manifest", "bad", image("c"), image("d"), w, v},
 		{"zero manifest", strings.Repeat("0", 64), image("c"), image("d"), w, v},
@@ -54,10 +54,10 @@ func TestDeriveProjectProfiles(t *testing.T) {
 		{"runtime mismatch", id, image("c"), image("d"), w, func() Profile { p := v; p.Runtime = "other"; return p }()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, b, err :=DeriveProjectProfiles(tc.id, tc.w, tc.v, tc.wi, tc.vi)
+			a, b, err := DeriveProjectProfiles(tc.id, tc.w, tc.v, tc.wi, tc.vi)
 			if err == nil || a != (Profile{}) || b != (Profile{}) {
-		t.Fatal("invalid derivation accepted")
-	}
+				t.Fatal("invalid derivation accepted")
+			}
 		})
 	}
 }
